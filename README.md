@@ -48,6 +48,8 @@ Use a separate development Supabase project or an approved local Supabase instan
 
 The repository includes [`supabase/seed.sql`](supabase/seed.sql); inspect it before using it in a disposable development database. Do not reset, seed or migrate a shared or production database without approval. Hosted email delivery, callback URLs and deployed RLS require separate verification.
 
+`pnpm seed:listings` uploads demo listing photos to the `property-images` bucket and upserts 12 published sample listings in the Supabase project from `.env.local`; `pnpm seed:listings --remove` deletes them.
+
 ### Start the application
 
 ```bash

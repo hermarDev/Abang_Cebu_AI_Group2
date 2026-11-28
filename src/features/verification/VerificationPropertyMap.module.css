@@ -1,0 +1,33 @@
+.mapRoot :global(.maplibregl-popup) {
+  z-index: 20;
+  max-width: min(20rem, calc(100vw - 2rem)) !important;
+}
+
+.mapRoot :global(.maplibregl-popup-content) {
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  padding: 0.875rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 18px 40px -10px rgb(15 23 42 / 35%), 0 4px 12px -2px rgb(15 23 42 / 15%);
+}
+
+.mapRoot :global(.maplibregl-popup-anchor-top .maplibregl-popup-tip),
+.mapRoot :global(.maplibregl-popup-anchor-top-left .maplibregl-popup-tip),
+.mapRoot :global(.maplibregl-popup-anchor-top-right .maplibregl-popup-tip) {
+  border-bottom-color: var(--card);
+}
+
+.mapRoot :global(.maplibregl-popup-anchor-bottom .maplibregl-popup-tip),
+.mapRoot :global(.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip),
+.mapRoot :global(.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip) {
+  border-top-color: var(--card);
+}
+
+.mapRoot :global(.maplibregl-popup-anchor-left .maplibregl-popup-tip) {
+  border-right-color: var(--card);
+}
+
+.mapRoot :global(.maplibregl-popup-anchor-right .maplibregl-popup-tip) {
+  border-left-color: var(--card);
+}

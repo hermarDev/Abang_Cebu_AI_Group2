@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
+import { VerificationMapCard, VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
 import type { VerificationQueueItem } from "./VerificationQueue";
 
 const { getUserMock, fromMock, redirectMock, notFoundMock } = vi.hoisted(() => ({
@@ -60,5 +60,21 @@ describe("verification map list", () => {
     expect(html).toContain("Property");
     expect(html).toContain("Location unavailable");
     expect(html).toContain("propertyId=abc");
+  });
+  it("renders property type and highlights the selected item in the list", () => {
+    const item: VerificationQueueItem = { id: "p1", title: "Sunny Boarding", propertyType: "boarding_house", streetAddress: "Gorordo Ave", city: "Cebu City", latitude: 10.33, longitude: 123.9, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
+    const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId="p1" onSelect={() => {}} />);
+    expect(html).toContain("Boarding house");
+    expect(html).toContain('aria-pressed="true"');
+  });
+  it("renders a verification map card with property details and queue link", () => {
+    const item: VerificationQueueItem = { id: "p2", title: "Guadalupe House", propertyType: "house", streetAddress: "V. Rama Ave", barangay: "Guadalupe", city: "Cebu City", landlordName: "Maria", latitude: 10.3157, longitude: 123.88537, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
+    const html = renderToStaticMarkup(<VerificationMapCard item={item} coLocatedCount={3} onClose={() => {}} />);
+    expect(html).toContain("House");
+    expect(html).toContain("Guadalupe House");
+    expect(html).toContain("V. Rama Ave, Guadalupe, Cebu City");
+    expect(html).toContain("Landlord: Maria");
+    expect(html).toContain("3 pending properties share this pin");
+    expect(html).toContain("propertyId=p2");
   });
 });
