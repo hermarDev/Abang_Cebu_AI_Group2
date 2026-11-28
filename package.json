@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:api": "playwright test tests/api.spec.ts",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e:report": "playwright show-report",
+    "seed:listings": "node --env-file=.env.local scripts/seed-listings.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",
