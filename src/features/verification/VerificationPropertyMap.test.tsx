@@ -74,7 +74,7 @@ describe("verification map list", () => {
     expect(html).toContain("Guadalupe House");
     expect(html).toContain("V. Rama Ave, Guadalupe, Cebu City");
     expect(html).toContain("Landlord: Maria");
-    expect(html).toContain("3 pending properties share this pin");
+    expect(html).toContain("1 of 3 at this pin");
     expect(html).toContain("propertyId=p2");
   });
 });
