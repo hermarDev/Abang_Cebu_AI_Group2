@@ -50,6 +50,8 @@ abangcebu.tech {
             fields {
                 request>uri query {
                     delete token
+                    delete code
+                    delete token_hash
                 }
                 request>headers>X-Support-Token delete
             }

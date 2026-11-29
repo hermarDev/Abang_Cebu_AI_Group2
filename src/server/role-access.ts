@@ -1,5 +1,6 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { readBoundedJson } from "@/server/bounded-body";
 import type { createRateLimiter } from "@/server/rate-limit";
 
 export const noStoreHeaders = { "Cache-Control": "no-store" };
@@ -83,13 +84,17 @@ export function checkRateLimit(
   );
 }
 
+export function createRateLimited(limiter: ReturnType<typeof createRateLimiter>, message: string) {
+  return (request: Request, actor: string) => checkRateLimit(limiter, request, actor, message);
+}
+
 export async function readJsonObject(request: Request) {
-  try {
-    const body: unknown = await request.json();
-    return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  const parsed = await readBoundedJson(request);
+  if (!parsed.ok) return null;
+  const body = parsed.data;
+  return body && typeof body === "object" && !Array.isArray(body) && Object.getPrototypeOf(body) === Object.prototype
+    ? (body as Record<string, unknown>)
+    : null;
 }
 
 export const validReason = (value: unknown): value is string =>
