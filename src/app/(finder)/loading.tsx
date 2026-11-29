@@ -1,5 +1,5 @@
-import { RouteLoading } from "@/components/ui/RouteLoading";
+import { FinderMapLoading } from "@/features/map/FinderMapLoading";
 
 export default function FinderLoading() {
-  return <RouteLoading label="Loading rentals map" />;
+  return <FinderMapLoading label="Loading rentals map" />;
 }
