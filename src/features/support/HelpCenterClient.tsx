@@ -7,36 +7,168 @@ import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
-import { isWorkspaceRole } from "@/types/auth";
 import {
+  getHelpFaqItemsForRole,
   HELP_FAQ_CATEGORIES,
   HELP_FAQ_ITEMS,
+  HELP_FAQ_ROLES,
   type HelpFaqCategoryId,
   type HelpFaqItem,
+  type HelpFaqRole,
 } from "@/lib/support/constants";
 
 export interface HelpCenterClientProps {
   backHref: string;
   backLabel: string;
   userRole?: string | null;
+  isSuspended?: boolean;
   isLandlordMobile?: boolean;
+}
+
+interface QuickGuidanceAction {
+  href: string;
+  label: string;
+}
+
+interface QuickGuidanceCard {
+  title: string;
+  description: string;
+  icon: "home" | "building";
+  primary: QuickGuidanceAction;
+  secondary?: QuickGuidanceAction;
+}
+
+function getQuickGuidanceCards(role: HelpFaqRole, isSuspended: boolean): QuickGuidanceCard[] {
+  if (isSuspended) {
+    return [{
+      title: "Account access",
+      description: "Contact Support about account access or review your profile settings.",
+      icon: "home",
+      primary: { href: "/support", label: "Contact support" },
+      secondary: { href: "/account", label: "Account settings" },
+    }];
+  }
+
+  switch (role) {
+    case "landlord":
+      return [
+        {
+          title: "Landlord workspace",
+          description: "Manage property submissions, drafts, and per-unit availability.",
+          icon: "building",
+          primary: { href: "/landlord/dashboard", label: "Open dashboard" },
+          secondary: { href: "/landlord/properties", label: "Manage properties" },
+        },
+        {
+          title: "Messages & updates",
+          description: "Reply to renter inquiries and check workspace updates.",
+          icon: "building",
+          primary: { href: "/landlord/messages", label: "Open messages" },
+          secondary: { href: "/notifications", label: "Notifications" },
+        },
+      ];
+    case "verification_officer":
+      return [
+        {
+          title: "Verification workspace",
+          description: "Review your inspection overview and assigned properties.",
+          icon: "building",
+          primary: { href: "/verification/dashboard", label: "Open dashboard" },
+          secondary: { href: "/verification/queue", label: "Open queue" },
+        },
+        {
+          title: "Inspection map",
+          description: "Find properties and check account updates.",
+          icon: "building",
+          primary: { href: "/verification/map", label: "Open map" },
+          secondary: { href: "/notifications", label: "Notifications" },
+        },
+      ];
+    case "customer_support":
+      return [
+        {
+          title: "Support Desk",
+          description: "Review ticket workload, statuses, and priorities.",
+          icon: "building",
+          primary: { href: "/support-desk/dashboard", label: "Open dashboard" },
+          secondary: { href: "/support-desk/tickets", label: "Manage tickets" },
+        },
+        {
+          title: "Account & updates",
+          description: "Manage your profile and read workspace notifications.",
+          icon: "home",
+          primary: { href: "/account", label: "Account settings" },
+          secondary: { href: "/notifications", label: "Notifications" },
+        },
+      ];
+    case "admin":
+      return [
+        {
+          title: "Admin workspace",
+          description: "Open the overview or review property submissions.",
+          icon: "building",
+          primary: { href: "/admin/dashboard", label: "Open dashboard" },
+          secondary: { href: "/admin/reviews", label: "Review listings" },
+        },
+        {
+          title: "Accounts & audit",
+          description: "Manage account status and inspect administrative history.",
+          icon: "building",
+          primary: { href: "/admin/accounts", label: "Manage accounts" },
+          secondary: { href: "/admin/audit", label: "View audit log" },
+        },
+      ];
+    case "renter":
+      return [
+        {
+          title: "Find a rental",
+          description: "Browse the map, use rental filters, or open Help finding a rental from the map navigation.",
+          icon: "home",
+          primary: { href: "/", label: "Browse rentals" },
+          secondary: { href: "/notifications", label: "Notifications" },
+        },
+        {
+          title: "Your account",
+          description: "Update your profile or contact the Support Desk.",
+          icon: "home",
+          primary: { href: "/account", label: "Account settings" },
+          secondary: { href: "/support", label: "Contact support" },
+        },
+      ];
+    case "guest":
+    default:
+      return [{
+        title: "Find a rental",
+        description: "Browse the map, use rental filters, or open Help finding a rental from the map navigation.",
+        icon: "home",
+        primary: { href: "/", label: "Browse rentals" },
+        secondary: { href: "/support", label: "Contact support" },
+      }];
+  }
 }
 
 export function HelpCenterClient({
   backHref,
   backLabel,
   userRole,
+  isSuspended = false,
   isLandlordMobile = false,
 }: HelpCenterClientProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<HelpFaqCategoryId>("all");
+  const [showAllRoles, setShowAllRoles] = useState(true);
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
   const searchInputId = useId();
+  const currentRole = HELP_FAQ_ROLES.find((role) => role === userRole) ?? "guest";
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
+  const roleFaqs = useMemo(
+    () => showAllRoles ? HELP_FAQ_ITEMS : getHelpFaqItemsForRole(currentRole),
+    [currentRole, showAllRoles]
+  );
 
   const filteredFaqs = useMemo(() => {
-    return HELP_FAQ_ITEMS.filter((item: HelpFaqItem) => {
+    return roleFaqs.filter((item: HelpFaqItem) => {
       const matchesCategory =
         selectedCategory === "all" || item.category === selectedCategory;
       if (!matchesCategory) return false;
@@ -51,7 +183,9 @@ export function HelpCenterClient({
 
       return inQuestion || inAnswer || inKeywords;
     });
-  }, [selectedCategory, trimmedQuery]);
+  }, [roleFaqs, selectedCategory, trimmedQuery]);
+
+  const quickGuidanceCards = getQuickGuidanceCards(currentRole, isSuspended);
 
   const allVisibleExpanded =
     filteredFaqs.length > 0 &&
@@ -80,6 +214,7 @@ export function HelpCenterClient({
   function resetFilters() {
     setSearchQuery("");
     setSelectedCategory("all");
+    setShowAllRoles(true);
     setOpenIds(new Set());
   }
 
@@ -114,7 +249,7 @@ export function HelpCenterClient({
                   Help Center
                 </h1>
                 <p className="mb-0 mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                  Find answers to common questions about finding Cebu rentals, listing properties, account security, and platform policies.
+                  Find answers about rental search, property listings, field verification, support tickets, and your account.
                 </p>
               </div>
               <Link
@@ -129,43 +264,30 @@ export function HelpCenterClient({
 
           {/* Quick Guidance Cards */}
           <section className="grid gap-4 sm:grid-cols-2" aria-label="Quick Guidance">
-            <article className="rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm backdrop-blur-sm sm:p-6">
-              <div className="flex items-center gap-2 text-action">
-                <Home size={18} aria-hidden="true" />
-                <h2 className="m-0 text-base font-semibold text-foreground">For Renters</h2>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                Explore rentals across Metro Cebu on the interactive map. Filter by monthly budget, barangay, and property type. Always inspect units in person and verify landlord ownership before paying reservation deposits.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-xs font-medium">
-                <Link href={isWorkspaceRole(userRole) ? backHref : "/"} className="text-action hover:underline">
-                  {isWorkspaceRole(userRole) ? backLabel : "Browse rentals"} →
-                </Link>
-                <span className="text-muted-foreground/40" aria-hidden="true">·</span>
-                <Link href="/support" className="text-muted-foreground hover:text-foreground">
-                  Ask a question
-                </Link>
-              </div>
-            </article>
-
-            <article className="rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm backdrop-blur-sm sm:p-6">
-              <div className="flex items-center gap-2 text-action">
-                <Building2 size={18} aria-hidden="true" />
-                <h2 className="m-0 text-base font-semibold text-foreground">For Landlords</h2>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                Publish properties with pin-accurate Cebu coordinates. Upload Barangay or Mayor&apos;s permit documents for trusted moderation badges. Edit approved listings anytime without taking live properties offline.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-xs font-medium">
-                <Link href={isWorkspaceRole(userRole) && userRole !== "landlord" ? backHref : "/list-property"} className="text-action hover:underline">
-                  {isWorkspaceRole(userRole) && userRole !== "landlord" ? backLabel : "List a property"} →
-                </Link>
-                <span className="text-muted-foreground/40" aria-hidden="true">·</span>
-                <Link href="/support" className="text-muted-foreground hover:text-foreground">
-                  Landlord support
-                </Link>
-              </div>
-            </article>
+            {quickGuidanceCards.map((card) => (
+              <article key={card.title} className="rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm backdrop-blur-sm sm:p-6">
+                <div className="flex items-center gap-2 text-action">
+                  {card.icon === "home" ? <Home size={18} aria-hidden="true" /> : <Building2 size={18} aria-hidden="true" />}
+                  <h2 className="m-0 text-base font-semibold text-foreground">{card.title}</h2>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                  {card.description}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-xs font-medium">
+                  <Link href={card.primary.href} className="text-action hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                    {card.primary.label} →
+                  </Link>
+                  {card.secondary && (
+                    <>
+                      <span className="text-muted-foreground/40" aria-hidden="true">·</span>
+                      <Link href={card.secondary.href} className="text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                        {card.secondary.label}
+                      </Link>
+                    </>
+                  )}
+                </div>
+              </article>
+            ))}
           </section>
 
           {/* Search & Topic Filters */}
@@ -208,6 +330,41 @@ export function HelpCenterClient({
               )}
             </div>
 
+            <div
+              className="flex flex-wrap items-center gap-2 pt-1"
+              role="group"
+              aria-label="Filter guides by role"
+            >
+              <button
+                type="button"
+                aria-pressed={!showAllRoles}
+                aria-controls="faq-list"
+                onClick={() => setShowAllRoles(false)}
+                className={cn(
+                  "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
+                  !showAllRoles
+                    ? "bg-action text-action-foreground shadow-xs"
+                    : "border border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                For my role
+              </button>
+              <button
+                type="button"
+                aria-pressed={showAllRoles}
+                aria-controls="faq-list"
+                onClick={() => setShowAllRoles(true)}
+                className={cn(
+                  "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
+                  showAllRoles
+                    ? "bg-action text-action-foreground shadow-xs"
+                    : "border border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                All roles
+              </button>
+            </div>
+
             {/* Category Filter Chips */}
             <div
               className="flex flex-wrap items-center gap-2 pt-1"
@@ -221,6 +378,7 @@ export function HelpCenterClient({
                     key={cat.id}
                     type="button"
                     aria-pressed={isSelected}
+                    aria-controls="faq-list"
                     onClick={() => setSelectedCategory(cat.id)}
                     className={cn(
                       "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
@@ -237,7 +395,7 @@ export function HelpCenterClient({
           </section>
 
           {/* Accordion Controls & Items */}
-          <section className="space-y-4" aria-label="FAQ List">
+          <section id="faq-list" className="space-y-4" aria-label="FAQ List">
             {filteredFaqs.length > 0 && (
               <div className="flex items-center justify-end">
                 <Button
@@ -331,11 +489,11 @@ export function HelpCenterClient({
 
           {/* Need Further Assistance Banner */}
           <section className="rounded-2xl border border-border/70 bg-card/90 p-6 text-center sm:p-8">
-            <h3 className="text-xl font-bold tracking-tight text-foreground">
+            <h2 className="text-xl font-bold tracking-tight text-foreground">
               Still have questions?
-            </h3>
+            </h2>
             <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
-              Can&apos;t find what you need in our guides? Submit a request to our support team and an administrator will respond within one business day.
+              Can&apos;t find what you need? Send a support request and follow updates through your ticket or guest status link.
             </p>
             <div className="mt-5 flex justify-center">
               <Link
