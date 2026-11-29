@@ -13,12 +13,14 @@ for (const width of [320, 430, 1280]) {
       const search = page.getByRole("searchbox", { name: /search help articles/i });
       await expect(search).toBeVisible();
 
-      // initial result count
-      await expect(page.getByRole("status").filter({ hasText: /12 articles/i }).first()).toBeVisible();
+      const resultCount = page.getByRole("status").filter({ hasText: /articles/i }).first();
+      const totalGuides = await page.locator("#faq-list li").count();
+      expect(totalGuides).toBeGreaterThan(12);
+      await expect(resultCount).toHaveText(`${totalGuides} articles`);
 
       // search filters articles
       await search.fill("deposit");
-      await expect(page.getByRole("status").filter({ hasText: /1 of 12 articles/i }).first()).toBeVisible();
+      await expect(resultCount).toHaveText(`1 of ${totalGuides} articles`);
 
       // accordion keyboard + click interaction
       const firstItem = page.getByRole("button", { name: /deposit|stay safe/i }).first();
@@ -33,9 +35,19 @@ for (const width of [320, 430, 1280]) {
       await page.getByRole("button", { name: "Clear search" }).click();
       await expect(search).toHaveValue("");
 
-      // category chip filter
+      // category and role filters remain independently usable
       await page.getByRole("button", { name: "For landlords", exact: true }).click();
-      await expect(page.getByRole("status").filter({ hasText: /3 of 12 articles/i }).first()).toBeVisible();
+      const landlordGuideCount = await page.locator("#faq-list li").count();
+      expect(landlordGuideCount).toBeGreaterThan(0);
+      await expect(resultCount).toHaveText(`${landlordGuideCount} of ${totalGuides} articles`);
+
+      await page.getByRole("button", { name: "For my role", exact: true }).click();
+      await expect(page.locator("#faq-list li")).toHaveCount(0);
+      await expect(resultCount).toHaveText(`0 of ${totalGuides} articles`);
+      await expect(page.getByRole("heading", { name: "No matching guides found" })).toBeVisible();
+
+      await page.getByRole("button", { name: "All roles", exact: true }).click();
+      await expect(page.locator("#faq-list li")).toHaveCount(landlordGuideCount);
 
       // no horizontal overflow
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

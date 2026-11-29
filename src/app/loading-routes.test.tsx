@@ -13,6 +13,7 @@ import AuthLogoutLoading from "./auth/logout/loading";
 import FinderLoading from "./(finder)/loading";
 import FinderMapLoading from "./(finder)/map/loading";
 import RootLoading from "./loading";
+import HelpLoading from "./help/loading";
 import SupportDeskDashboardLoading from "./support-desk/dashboard/loading";
 import SupportDeskTicketsLoading from "./support-desk/tickets/loading";
 import VerificationDashboardLoading from "./verification/dashboard/loading";
@@ -54,6 +55,15 @@ describe("finder loading routes", () => {
     expect(html).toContain("lg:w-[22.5rem]");
     expect(html).toContain("bottom-0");
   });
+});
+
+it("matches the expanded Help Center layout and includes its support banner", () => {
+  const html = renderToStaticMarkup(<HelpLoading />);
+
+  expect(html).toContain("Loading Help Center…");
+  expect(html).toContain("sm:grid-cols-2");
+  expect(html).toContain('aria-label="Loading support banner"');
+  expect(html).toContain("h-11 w-40 rounded-lg");
 });
 
 describe("auth loading routes", () => {

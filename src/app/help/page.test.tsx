@@ -28,19 +28,19 @@ describe("help and support return navigation", () => {
     mocks.profile.mockResolvedValue({ data: { role, is_suspended: false } });
     const help = await HelpPage();
     const support = await SupportPage({});
-    expect(help.props.children[0].props).toMatchObject({ backHref: href, backLabel: label });
+    expect(help.props.children[0].props).toMatchObject({ backHref: href, backLabel: label, isSuspended: false });
     expect(support.props).toMatchObject({ backHref: href, backLabel: label });
   });
 
-  it.each(["verification_officer", "customer_support"])("does not link suspended %s to a staff workspace", async (role) => {
+  it.each(["landlord", "verification_officer", "customer_support", "admin"])("passes suspended %s state and returns Help to the map", async (role) => {
     mocks.profile.mockResolvedValue({ data: { role, is_suspended: true } });
-    expect((await HelpPage()).props.children[0].props).toMatchObject({ backHref: "/", backLabel: "Back to map" });
+    expect((await HelpPage()).props.children[0].props).toMatchObject({ backHref: "/", backLabel: "Back to map", isSuspended: true, isLandlordMobile: false });
     expect((await SupportPage({})).props).toMatchObject({ backHref: "/", backLabel: "Back to map" });
   });
 
   it("returns guests to the map", async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null } });
-    expect((await HelpPage()).props.children[0].props).toMatchObject({ backHref: "/", backLabel: "Back to map" });
+    expect((await HelpPage()).props.children[0].props).toMatchObject({ backHref: "/", backLabel: "Back to map", userRole: null, isSuspended: false });
     expect((await SupportPage({})).props).toMatchObject({ backHref: "/", backLabel: "Back to map" });
   });
 });
