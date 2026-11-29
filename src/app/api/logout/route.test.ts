@@ -45,8 +45,20 @@ describe("logout route", () => {
     deleted.splice(0);
   });
 
-  it("revokes the local session, clears auth cookie chunks, and returns success", async () => {
+  it("accepts an empty body, revokes the local session, clears auth cookie chunks, and returns success", async () => {
     const response = await POST(request());
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(deleted).toEqual([
+      "sb-project-auth-token",
+      "sb-project-auth-token.0",
+    ]);
+  });
+
+  it("accepts a valid JSON body and returns success", async () => {
+    const response = await POST(request({}));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ success: true });
@@ -77,6 +89,34 @@ describe("logout route", () => {
     }));
 
     expect(response.status).toBe(400);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(deleted).toEqual([]);
+  });
+
+  it("rejects non-object JSON without invoking Supabase", async () => {
+    const response = await POST(request("logout"));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      success: false,
+      error: { code: "INVALID_REQUEST", message: "Invalid logout request." },
+    });
+    expect(signOut).not.toHaveBeenCalled();
+    expect(deleted).toEqual([]);
+  });
+
+  it("rejects bodies over 16KB without invoking Supabase or clearing cookies", async () => {
+    const response = await POST(new Request("http://localhost/api/logout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: " ".repeat(16 * 1024 + 1),
+    }));
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({
+      success: false,
+      error: { code: "INVALID_REQUEST", message: "Request body is too large." },
+    });
     expect(signOut).not.toHaveBeenCalled();
     expect(deleted).toEqual([]);
   });

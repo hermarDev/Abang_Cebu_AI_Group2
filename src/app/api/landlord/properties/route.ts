@@ -48,6 +48,12 @@ export async function POST(request: Request) {
     p_expected_revision: body.expectedRevision,
   });
 
+  if (error?.code === "23505" && error.message?.includes("duplicate active property at this location")) {
+    return Response.json(
+      { error: "You already have a pending or approved listing at this location. Edit that listing instead of creating a duplicate.", code: "duplicate_property" },
+      { status: 409, headers },
+    );
+  }
   if (error?.code === "23505" || error?.code === "40001") {
     const isAlreadySubmitted = error?.message?.includes("this draft revision was already submitted");
     if (isAlreadySubmitted) {

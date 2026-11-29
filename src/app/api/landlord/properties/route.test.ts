@@ -60,6 +60,16 @@ describe("landlord property submission", () => {
     expect(await res2.json()).toEqual({ error: "This draft changed or was already submitted. Reload the draft before submitting.", code: "draft_conflict" });
   });
 
+  it("maps duplicate active properties to a clear 409 response", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: "23505", message: "duplicate active property at this location" } });
+    const response = await POST(request(valid()));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "You already have a pending or approved listing at this location. Edit that listing instead of creating a duplicate.",
+      code: "duplicate_property",
+    });
+  });
+
   it("enforces rate limits on excessive property submissions and returns 429", async () => {
     mocks.rpc.mockResolvedValue({ data: { property_id: "prop-new-123" }, error: null });
     for (let i = 0; i < 15; i++) {
