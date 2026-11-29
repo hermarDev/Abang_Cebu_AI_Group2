@@ -46,6 +46,7 @@ export default async function HelpPage() {
         backHref={backHref}
         backLabel={backLabel}
         userRole={userRole}
+        isSuspended={isSuspended}
         isLandlordMobile={isLandlordMobile}
       />
       {isLandlordMobile && user && <LandlordMobileNav userId={user.id} />}
