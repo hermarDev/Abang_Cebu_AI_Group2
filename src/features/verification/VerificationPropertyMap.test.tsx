@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { VerificationMapCard, VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
+import { refreshPendingVerificationMap, VerificationMapCard, VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
 import type { VerificationQueueItem } from "./VerificationQueue";
 
 const { getUserMock, fromMock, redirectMock, notFoundMock } = vi.hoisted(() => ({
@@ -17,6 +18,20 @@ vi.mock("@/features/notifications/NotificationBell", () => ({ NotificationBell: 
 vi.mock("@/components/ui/AccountMenu", () => ({ AccountMenu: () => null }));
 vi.mock("@/features/map/AppearanceControls", () => ({ AppearanceControls: () => null }));
 vi.mock("@/features/map/useFinderTheme", () => ({ useFinderTheme: () => ({ preference: "system", resolvedTheme: "light", setPreference: () => {} }) }));
+
+function findButton(node: ReactNode, label: string): ReactElement<{ onClick?: (event: { stopPropagation: () => void }) => void; children?: ReactNode }> | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findButton(child, label);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) return null;
+  const element = node as ReactElement<{ onClick?: (event: { stopPropagation: () => void }) => void; children?: ReactNode }>;
+  if (element.type === "button" && element.props.children === label) return element;
+  return findButton(element.props.children, label);
+}
 
 import VerificationMapPage from "@/app/verification/map/page";
 
@@ -54,29 +69,79 @@ describe("verification map list", () => {
     expect(html).toContain("lg:max-h-[70dvh] lg:overflow-y-auto");
     expect(html).toContain("touch-pan-y");
   });
-  it("keeps an unmappable property accessible with its queue link", () => {
+  it("keeps an unmappable property accessible with its verification action", () => {
     const item: VerificationQueueItem = { id: "abc", title: "Property", latitude: null, longitude: null, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
-    const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId={null} onSelect={() => {}} />);
+    const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId={null} onSelect={() => {}} onOpenVerification={() => {}} />);
     expect(html).toContain("Property");
     expect(html).toContain("Location unavailable");
-    expect(html).toContain("propertyId=abc");
+    expect(html).toContain("Open verification</button>");
+    expect(html).not.toContain("propertyId=abc");
   });
   it("renders property type and highlights the selected item in the list", () => {
     const item: VerificationQueueItem = { id: "p1", title: "Sunny Boarding", propertyType: "boarding_house", streetAddress: "Gorordo Ave", city: "Cebu City", latitude: 10.33, longitude: 123.9, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
-    const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId="p1" onSelect={() => {}} />);
+    const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId="p1" onSelect={() => {}} onOpenVerification={() => {}} />);
     expect(html).toContain("Boarding house");
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("https://www.google.com/maps/dir/?api=1&amp;destination=10.33%2C123.9");
   });
-  it("renders a verification map card with property details and queue link", () => {
+  it("renders a verification map card with property details and modal action", () => {
     const item: VerificationQueueItem = { id: "p2", title: "Guadalupe House", propertyType: "house", streetAddress: "V. Rama Ave", barangay: "Guadalupe", city: "Cebu City", landlordName: "Maria", latitude: 10.3157, longitude: 123.88537, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
-    const html = renderToStaticMarkup(<VerificationMapCard item={item} coLocatedCount={3} onClose={() => {}} />);
+    const html = renderToStaticMarkup(<VerificationMapCard item={item} coLocatedCount={3} onClose={() => {}} onOpenVerification={() => {}} />);
     expect(html).toContain("House");
     expect(html).toContain("Guadalupe House");
     expect(html).toContain("V. Rama Ave, Guadalupe, Cebu City");
     expect(html).toContain("Landlord: Maria");
     expect(html).toContain("1 of 3 at this pin");
-    expect(html).toContain("propertyId=p2");
+    expect(html).toContain("Open verification</button>");
+    expect(html).not.toContain("propertyId=p2");
     expect(html).toContain("https://www.google.com/maps/dir/?api=1&amp;destination=10.3157%2C123.88537");
+  });
+
+  it("opens the shared action modal from the map popup button", () => {
+    const item: VerificationQueueItem = { id: "pin-1", submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
+    const onOpenVerification = vi.fn();
+    const button = findButton(
+      VerificationMapCard({ item, onOpenVerification }),
+      "Open verification",
+    );
+    const stopPropagation = vi.fn();
+
+    button?.props.onClick?.({ stopPropagation });
+
+    expect(button).not.toBeNull();
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(onOpenVerification).toHaveBeenCalledWith(item);
+  });
+
+  it("opens the shared action modal from the pending list button", () => {
+    const item: VerificationQueueItem = { id: "list-1", submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
+    const onOpenVerification = vi.fn();
+    const button = findButton(
+      VerificationMapList({ items: [item], selectedId: null, onSelect: vi.fn(), onOpenVerification }),
+      "Open verification",
+    );
+    const stopPropagation = vi.fn();
+
+    button?.props.onClick?.({ stopPropagation });
+
+    expect(button).not.toBeNull();
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(onOpenVerification).toHaveBeenCalledWith(item);
+  });
+
+  it("clears the pin selection and reloads pending properties after a decision", () => {
+    const setItems = vi.fn();
+    const setError = vi.fn();
+    const setSelectedId = vi.fn();
+    const setPopupTarget = vi.fn();
+    const setReload = vi.fn();
+
+    refreshPendingVerificationMap({ setItems, setError, setSelectedId, setPopupTarget, setReload });
+
+    expect(setSelectedId).toHaveBeenCalledWith(null);
+    expect(setPopupTarget).toHaveBeenCalledWith(null);
+    expect(setError).toHaveBeenCalledWith(null);
+    expect(setItems).toHaveBeenCalledWith(null);
+    expect(setReload.mock.calls[0][0](6)).toBe(7);
   });
 });
