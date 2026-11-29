@@ -1,17 +1,28 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { logout } from "@/lib/auth/logout";
+import { readBoundedBody } from "@/server/bounded-body";
 
 export async function POST(request: Request) {
-  const text = await request.text();
-  if (text.trim().length > 0) {
+  const bounded = await readBoundedBody(request, 16 * 1024);
+  if (!bounded.ok) {
+    return NextResponse.json(
+      { success: false, error: { code: "INVALID_REQUEST", message: "Request body is too large." } },
+      { status: 413 },
+    );
+  }
+
+  if (bounded.bytes.byteLength > 0) {
     try {
-      const payload = JSON.parse(text);
-      if (payload !== null && typeof payload !== "object") {
-        return NextResponse.json(
-          { success: false, error: { code: "INVALID_REQUEST", message: "Invalid logout request." } },
-          { status: 400 },
-        );
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bounded.bytes);
+      if (text.trim().length > 0) {
+        const payload = JSON.parse(text);
+        if (payload !== null && (typeof payload !== "object" || Array.isArray(payload))) {
+          return NextResponse.json(
+            { success: false, error: { code: "INVALID_REQUEST", message: "Invalid logout request." } },
+            { status: 400 },
+          );
+        }
       }
     } catch {
       return NextResponse.json(
