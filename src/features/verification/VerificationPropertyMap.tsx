@@ -12,6 +12,7 @@ import styles from "./VerificationPropertyMap.module.css";
 setWorkerUrl("/maplibre-gl/maplibre-gl-worker.mjs");
 
 const queueHref = (id: string) => `/verification/queue?status=pending_verification&propertyId=${encodeURIComponent(id)}`;
+const directionsHref = (coords: [number, number]) => `https://www.google.com/maps/dir/?api=1&destination=${coords[1]}%2C${coords[0]}`;
 const address = (item: VerificationQueueItem) => [item.streetAddress, item.barangay, item.city].filter(Boolean).join(", ");
 
 const PROPERTY_TYPE_LABELS: Record<string, string> = {
@@ -137,7 +138,7 @@ export function VerificationMapCard({
         </Link>
         {coords && (
           <a
-            href={`https://www.openstreetmap.org/directions?to=${coords[1]}%2C${coords[0]}`}
+            href={directionsHref(coords)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex min-h-9 items-center text-xs text-muted-foreground underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -172,8 +173,8 @@ export function VerificationMapList({ items, selectedId, onSelect }: { items: Ve
               Open verification
             </Link>
             {coords && selected && (
-              <a href={`https://www.openstreetmap.org/directions?to=${coords[1]}%2C${coords[0]}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                Directions (shares this location with OpenStreetMap)
+              <a href={directionsHref(coords)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                Directions (opens Google Maps)
               </a>
             )}
           </li>

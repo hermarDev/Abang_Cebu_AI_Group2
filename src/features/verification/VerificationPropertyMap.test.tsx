@@ -66,6 +66,7 @@ describe("verification map list", () => {
     const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId="p1" onSelect={() => {}} />);
     expect(html).toContain("Boarding house");
     expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("https://www.google.com/maps/dir/?api=1&amp;destination=10.33%2C123.9");
   });
   it("renders a verification map card with property details and queue link", () => {
     const item: VerificationQueueItem = { id: "p2", title: "Guadalupe House", propertyType: "house", streetAddress: "V. Rama Ave", barangay: "Guadalupe", city: "Cebu City", landlordName: "Maria", latitude: 10.3157, longitude: 123.88537, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
@@ -76,5 +77,6 @@ describe("verification map list", () => {
     expect(html).toContain("Landlord: Maria");
     expect(html).toContain("1 of 3 at this pin");
     expect(html).toContain("propertyId=p2");
+    expect(html).toContain("https://www.google.com/maps/dir/?api=1&amp;destination=10.3157%2C123.88537");
   });
 });
