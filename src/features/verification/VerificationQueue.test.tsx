@@ -157,6 +157,7 @@ describe("VerificationQueue", () => {
       <VerificationQueue userId="officer-1" initialQueue={[sampleItem]} initialPropertyId="prop-1" />
     );
     expect(html).toContain("Verify submission");
+    expect(html).toMatch(/<button\b[^>]*>[\s\S]*?Verify submission<\/button>/);
     // Modal not rendered in SSR, but queue button is present
   });
 });

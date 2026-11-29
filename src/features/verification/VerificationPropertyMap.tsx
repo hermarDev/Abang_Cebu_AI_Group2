@@ -2,16 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
 import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, Popup, setWorkerUrl } from "maplibre-gl";
 import { METRO_CEBU_CENTER } from "@/components/map/map-geometry";
 import { loadPendingVerificationMap, mapCoordinates } from "./verification-map-data";
-import type { VerificationQueueItem } from "./VerificationQueue";
+import { VerificationActionModal, type VerificationQueueItem } from "./VerificationActionModal";
 import styles from "./VerificationPropertyMap.module.css";
 
 setWorkerUrl("/maplibre-gl/maplibre-gl-worker.mjs");
 
-const queueHref = (id: string) => `/verification/queue?status=pending_verification&propertyId=${encodeURIComponent(id)}`;
 const directionsHref = (coords: [number, number]) => `https://www.google.com/maps/dir/?api=1&destination=${coords[1]}%2C${coords[0]}`;
 const address = (item: VerificationQueueItem) => [item.streetAddress, item.barangay, item.city].filter(Boolean).join(", ");
 
@@ -69,12 +67,14 @@ export function VerificationMapCard({
   coLocatedIndex = 0,
   onCycleCoLocated,
   onClose,
+  onOpenVerification,
 }: {
   item: VerificationQueueItem;
   coLocatedCount?: number;
   coLocatedIndex?: number;
   onCycleCoLocated?: (delta: number) => void;
   onClose?: () => void;
+  onOpenVerification: (item: VerificationQueueItem) => void;
 }) {
   const coords = mapCoordinates(item);
   return (
@@ -130,12 +130,16 @@ export function VerificationMapCard({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3 pt-1">
-        <Link
-          href={queueHref(item.id)}
-          className="inline-flex min-h-9 items-center rounded-lg bg-action px-3 text-xs font-semibold text-action-foreground hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenVerification(item);
+          }}
+          className="inline-flex min-h-11 items-center rounded-lg bg-action px-3 text-xs font-semibold text-action-foreground hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           Open verification
-        </Link>
+        </button>
         {coords && (
           <a
             href={directionsHref(coords)}
@@ -151,7 +155,7 @@ export function VerificationMapCard({
   );
 }
 
-export function VerificationMapList({ items, selectedId, onSelect }: { items: VerificationQueueItem[]; selectedId: string | null; onSelect: (id: string) => void }) {
+export function VerificationMapList({ items, selectedId, onSelect, onOpenVerification }: { items: VerificationQueueItem[]; selectedId: string | null; onSelect: (id: string) => void; onOpenVerification: (item: VerificationQueueItem) => void }) {
   return (
     <ul className="m-0 grid list-none gap-2 p-0">
       {items.map((item) => {
@@ -160,8 +164,7 @@ export function VerificationMapList({ items, selectedId, onSelect }: { items: Ve
         return (
           <li
             key={item.id}
-            onClick={() => onSelect(item.id)}
-            className={`cursor-pointer rounded-xl border p-3 transition-colors ${selected ? "border-action bg-action/5" : "border-border bg-card hover:border-action/50"}`}
+            className={`rounded-xl border p-3 transition-colors ${selected ? "border-action bg-action/5" : "border-border bg-card"}`}
           >
             <button type="button" aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect(item.id); }} className={`min-h-11 w-full rounded-lg px-2 py-1.5 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${selected ? "bg-action/10 text-action" : ""}`}>
               <span className="mb-1 block text-xs font-medium text-muted-foreground">{formatPropertyType(item.propertyType)}</span>
@@ -169,9 +172,9 @@ export function VerificationMapList({ items, selectedId, onSelect }: { items: Ve
             </button>
             <p className="m-0 px-2 text-sm text-muted-foreground">{address(item) || "Address unavailable"}</p>
             <p className="m-0 px-2 text-xs text-muted-foreground">{coords ? `${coords[1].toFixed(5)}, ${coords[0].toFixed(5)}` : "Location unavailable"}</p>
-            <Link href={queueHref(item.id)} onClick={(e) => e.stopPropagation()} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <button type="button" onClick={(e) => { e.stopPropagation(); onOpenVerification(item); }} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-action hover:bg-action/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Open verification
-            </Link>
+            </button>
             {coords && selected && (
               <a href={directionsHref(coords)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 Directions (opens Google Maps)
@@ -190,6 +193,26 @@ type CoordinateGroup = {
   items: VerificationQueueItem[];
 };
 
+export function refreshPendingVerificationMap({
+  setItems,
+  setError,
+  setSelectedId,
+  setPopupTarget,
+  setReload,
+}: {
+  setItems: (items: VerificationQueueItem[] | null) => void;
+  setError: (error: string | null) => void;
+  setSelectedId: (id: string | null) => void;
+  setPopupTarget: (target: HTMLDivElement | null) => void;
+  setReload: (update: (reload: number) => number) => void;
+}) {
+  setSelectedId(null);
+  setPopupTarget(null);
+  setError(null);
+  setItems(null);
+  setReload((reload) => reload + 1);
+}
+
 export function VerificationPropertyMap({ userId }: { userId: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -199,6 +222,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [tileError, setTileError] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeItem, setActiveItem] = useState<VerificationQueueItem | null>(null);
   const [selectNonce, setSelectNonce] = useState(0);
   const [popupTarget, setPopupTarget] = useState<HTMLDivElement | null>(null);
   const [reload, setReload] = useState(0);
@@ -207,6 +231,14 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     setSelectedId(id);
     setSelectNonce((n) => n + 1);
   };
+
+  const refreshPendingMap = () => refreshPendingVerificationMap({
+    setItems,
+    setError,
+    setSelectedId,
+    setPopupTarget,
+    setReload,
+  });
 
   const coordinateGroups = useMemo(() => {
     const groups = new Map<string, CoordinateGroup>();
@@ -385,6 +417,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
             coLocatedIndex={selectedCoLocatedIndex}
             onCycleCoLocated={cycleCoLocated}
             onClose={() => setSelectedId(null)}
+            onOpenVerification={setActiveItem}
           />,
           popupTarget,
         )}
@@ -392,7 +425,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
       <details open className="min-w-0 lg:max-h-[70dvh] lg:overflow-y-auto">
         <summary className="flex min-h-11 cursor-pointer items-center font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Pending properties</summary>
         <section aria-label="Pending properties" className="grid content-start gap-3">
-          <button type="button" onClick={() => { setItems(null); setError(null); setSelectedId(null); setReload((n) => n + 1); }} className="min-h-11 justify-self-start rounded-lg px-2 font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Refresh properties</button>
+          <button type="button" onClick={refreshPendingMap} className="min-h-11 justify-self-start rounded-lg px-2 font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Refresh properties</button>
           {error ? (
             <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
               {error} Some pending properties may be missing.
@@ -406,11 +439,18 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
             <>
               <p role="status" className="m-0 text-sm text-muted-foreground">{items.length} pending. List is loaded in pages and may change; refresh to update.</p>
               {tileError && <p role="status" className="m-0 text-sm text-muted-foreground">Map tiles are unavailable. Use the list.</p>}
-              <VerificationMapList items={items} selectedId={selectedId} onSelect={selectProperty} />
+              <VerificationMapList items={items} selectedId={selectedId} onSelect={selectProperty} onOpenVerification={setActiveItem} />
             </>
           )}
         </section>
       </details>
+      <VerificationActionModal
+        key={activeItem?.id ?? "closed"}
+        userId={userId}
+        item={activeItem}
+        onClose={() => setActiveItem(null)}
+        onSuccess={refreshPendingMap}
+      />
     </div>
   );
 }
