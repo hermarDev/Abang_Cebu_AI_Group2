@@ -33,36 +33,46 @@ export function formatPropertyType(value: string | null | undefined): string {
 
 const coordKey = (coords: [number, number]) => `${coords[0].toFixed(5)},${coords[1].toFixed(5)}`;
 
-function markerClassName(selected: boolean): string {
+function markerButtonClassName(selected: boolean): string {
   return [
     "relative flex size-9 cursor-pointer items-center justify-center rounded-full border-2 border-white text-xs font-bold shadow-md transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     selected ? "scale-110 bg-action text-action-foreground ring-4 ring-action/35" : "bg-amber-500 text-slate-950 hover:scale-105",
   ].join(" ");
 }
 
-function buildMarkerElement(item: VerificationQueueItem, selected: boolean, coLocatedCount: number): HTMLButtonElement {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.setAttribute("aria-label", `Select ${item.title || "property"}`);
-  el.setAttribute("aria-pressed", selected ? "true" : "false");
-  el.className = markerClassName(selected);
-  el.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
-  if (coLocatedCount > 1) {
+function buildMarkerElements(groupItems: VerificationQueueItem[], selected: boolean): { wrapper: HTMLDivElement; button: HTMLButtonElement } {
+  // Keep wrapper unstyled so MapLibre's .maplibregl-marker positioning & transform never conflict with Tailwind classes.
+  const wrapper = document.createElement("div");
+  const button = document.createElement("button");
+  button.type = "button";
+  const label = groupItems.length === 1
+    ? `Select ${groupItems[0].title || "property"}`
+    : `Select among ${groupItems.length} pending properties at this location`;
+  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-pressed", selected ? "true" : "false");
+  button.className = markerButtonClassName(selected);
+  button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+  if (groupItems.length > 1) {
     const badge = document.createElement("span");
-    badge.className = "absolute -top-1.5 -right-1.5 flex min-w-5 h-5 items-center justify-center rounded-full border border-white bg-slate-900 px-1 text-[10px] font-bold text-white";
-    badge.textContent = String(coLocatedCount);
-    el.appendChild(badge);
+    badge.className = "pointer-events-none absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border border-white bg-slate-900 px-1 text-[10px] font-bold text-white";
+    badge.textContent = String(groupItems.length);
+    button.appendChild(badge);
   }
-  return el;
+  wrapper.appendChild(button);
+  return { wrapper, button };
 }
 
 export function VerificationMapCard({
   item,
   coLocatedCount = 1,
+  coLocatedIndex = 0,
+  onCycleCoLocated,
   onClose,
 }: {
   item: VerificationQueueItem;
   coLocatedCount?: number;
+  coLocatedIndex?: number;
+  onCycleCoLocated?: (delta: number) => void;
   onClose?: () => void;
 }) {
   const coords = mapCoordinates(item);
@@ -94,9 +104,29 @@ export function VerificationMapCard({
         <p className="m-0 text-xs text-muted-foreground">Landlord: {item.landlordName}</p>
       )}
       {coLocatedCount > 1 && (
-        <p className="m-0 text-xs text-muted-foreground">
-          {coLocatedCount} pending properties share this pin. Use the list to switch.
-        </p>
+        <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
+          <span>{coLocatedIndex + 1} of {coLocatedCount} at this pin</span>
+          {onCycleCoLocated && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onCycleCoLocated(-1)}
+                aria-label="Previous property at this pin"
+                className="rounded px-1.5 py-0.5 font-semibold text-foreground hover:bg-muted"
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                onClick={() => onCycleCoLocated(1)}
+                aria-label="Next property at this pin"
+                className="rounded px-1.5 py-0.5 font-semibold text-foreground hover:bg-muted"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
       )}
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <Link
@@ -127,18 +157,22 @@ export function VerificationMapList({ items, selectedId, onSelect }: { items: Ve
         const coords = mapCoordinates(item);
         const selected = item.id === selectedId;
         return (
-          <li key={item.id} className={`rounded-xl border p-3 transition-colors ${selected ? "border-action bg-action/5" : "border-border bg-card"}`}>
-            <button type="button" aria-pressed={selected} onClick={() => onSelect(item.id)} className={`min-h-11 w-full rounded-lg px-2 py-1.5 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${selected ? "bg-action/10 text-action" : ""}`}>
+          <li
+            key={item.id}
+            onClick={() => onSelect(item.id)}
+            className={`cursor-pointer rounded-xl border p-3 transition-colors ${selected ? "border-action bg-action/5" : "border-border bg-card hover:border-action/50"}`}
+          >
+            <button type="button" aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect(item.id); }} className={`min-h-11 w-full rounded-lg px-2 py-1.5 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${selected ? "bg-action/10 text-action" : ""}`}>
               <span className="mb-1 block text-xs font-medium text-muted-foreground">{formatPropertyType(item.propertyType)}</span>
               {item.title || "Untitled property"}
             </button>
             <p className="m-0 px-2 text-sm text-muted-foreground">{address(item) || "Address unavailable"}</p>
             <p className="m-0 px-2 text-xs text-muted-foreground">{coords ? `${coords[1].toFixed(5)}, ${coords[0].toFixed(5)}` : "Location unavailable"}</p>
-            <Link href={queueHref(item.id)} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <Link href={queueHref(item.id)} onClick={(e) => e.stopPropagation()} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Open verification
             </Link>
             {coords && selected && (
-              <a href={`https://www.openstreetmap.org/directions?to=${coords[1]}%2C${coords[0]}`} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              <a href={`https://www.openstreetmap.org/directions?to=${coords[1]}%2C${coords[0]}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 Directions (shares this location with OpenStreetMap)
               </a>
             )}
@@ -149,28 +183,45 @@ export function VerificationMapList({ items, selectedId, onSelect }: { items: Ve
   );
 }
 
+type CoordinateGroup = {
+  key: string;
+  coords: [number, number];
+  items: VerificationQueueItem[];
+};
+
 export function VerificationPropertyMap({ userId }: { userId: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const markersRef = useRef<Map<string, { marker: Marker; el: HTMLButtonElement; coords: [number, number] }>>(new Map());
+  const markersRef = useRef<Map<string, { marker: Marker; wrapper: HTMLDivElement; button: HTMLButtonElement; group: CoordinateGroup }>>(new Map());
   const popupRef = useRef<Popup | null>(null);
   const [items, setItems] = useState<VerificationQueueItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tileError, setTileError] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectNonce, setSelectNonce] = useState(0);
   const [popupTarget, setPopupTarget] = useState<HTMLDivElement | null>(null);
   const [reload, setReload] = useState(0);
 
-  const coLocatedCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (!items) return counts;
+  const selectProperty = (id: string) => {
+    setSelectedId(id);
+    setSelectNonce((n) => n + 1);
+  };
+
+  const coordinateGroups = useMemo(() => {
+    const groups = new Map<string, CoordinateGroup>();
+    if (!items) return groups;
     for (const item of items) {
       const coords = mapCoordinates(item);
       if (!coords) continue;
       const key = coordKey(coords);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const existing = groups.get(key);
+      if (existing) {
+        existing.items.push(item);
+      } else {
+        groups.set(key, { key, coords, items: [item] });
+      }
     }
-    return counts;
+    return groups;
   }, [items]);
 
   const selectedItem = useMemo(
@@ -178,7 +229,10 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     [items, selectedId],
   );
   const selectedCoords = selectedItem ? mapCoordinates(selectedItem) : null;
-  const selectedCoLocatedCount = selectedCoords ? (coLocatedCounts.get(coordKey(selectedCoords)) ?? 1) : 1;
+  const selectedGroup = selectedCoords ? coordinateGroups.get(coordKey(selectedCoords)) ?? null : null;
+  const selectedCoLocatedIndex = selectedGroup && selectedItem
+    ? Math.max(0, selectedGroup.items.findIndex((i) => i.id === selectedItem.id))
+    : 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -211,18 +265,22 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     const markers = markersRef.current;
     markers.clear();
 
-    for (const item of items) {
-      const coords = mapCoordinates(item);
-      if (!coords) continue;
-      const count = coLocatedCounts.get(coordKey(coords)) ?? 1;
-      const el = buildMarkerElement(item, false, count);
-      el.addEventListener("click", (e) => {
+    for (const group of coordinateGroups.values()) {
+      const { wrapper, button } = buildMarkerElements(group.items, false);
+      button.addEventListener("click", (e) => {
         e.stopPropagation();
-        setSelectedId(item.id);
+        setSelectedId((prev) => {
+          const idx = group.items.findIndex((i) => i.id === prev);
+          if (idx >= 0 && group.items.length > 1) {
+            return group.items[(idx + 1) % group.items.length].id;
+          }
+          return group.items[0].id;
+        });
+        setSelectNonce((n) => n + 1);
       });
-      const marker = new Marker({ element: el }).setLngLat(coords).addTo(mapInstance);
-      markers.set(item.id, { marker, el, coords });
-      bounds.extend(coords);
+      const marker = new Marker({ element: wrapper }).setLngLat(group.coords).addTo(mapInstance);
+      markers.set(group.key, { marker, wrapper, button, group });
+      bounds.extend(group.coords);
     }
     if (!bounds.isEmpty()) mapInstance.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 0 });
 
@@ -235,25 +293,29 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
       mapInstance.remove();
       mapRef.current = null;
     };
-  }, [items, coLocatedCounts]);
+  }, [items, coordinateGroups]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    let active = true;
 
-    for (const [id, entry] of markersRef.current.entries()) {
-      const selected = id === selectedId;
-      entry.el.setAttribute("aria-pressed", selected ? "true" : "false");
-      entry.el.className = markerClassName(selected);
-      entry.el.style.zIndex = selected ? "10" : "1";
+    const selectedKey = selectedCoords ? coordKey(selectedCoords) : null;
+    for (const [key, entry] of markersRef.current.entries()) {
+      const selected = key === selectedKey;
+      entry.button.setAttribute("aria-pressed", selected ? "true" : "false");
+      entry.button.className = markerButtonClassName(selected);
+      entry.wrapper.style.zIndex = selected ? "10" : "1";
     }
 
     popupRef.current?.remove();
     popupRef.current = null;
 
     if (!selectedItem || !selectedCoords) {
-      queueMicrotask(() => setPopupTarget(null));
-      return;
+      queueMicrotask(() => {
+        if (active) setPopupTarget(null);
+      });
+      return () => { active = false; };
     }
 
     map.flyTo({
@@ -279,8 +341,11 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
       .addTo(map);
 
     popupRef.current = popup;
-    queueMicrotask(() => setPopupTarget(content));
-  }, [selectedId, selectedItem, selectedCoords]);
+    queueMicrotask(() => {
+      if (active && popupRef.current === popup) setPopupTarget(content);
+    });
+    return () => { active = false; };
+  }, [selectedId, selectNonce, selectedItem, selectedCoords]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -292,6 +357,13 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => observer.disconnect();
   }, [items]);
+
+  const cycleCoLocated = selectedGroup && selectedGroup.items.length > 1
+    ? (delta: number) => {
+        const nextIdx = (selectedCoLocatedIndex + delta + selectedGroup.items.length) % selectedGroup.items.length;
+        selectProperty(selectedGroup.items[nextIdx].id);
+      }
+    : undefined;
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -305,7 +377,9 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
         {popupTarget && selectedItem && createPortal(
           <VerificationMapCard
             item={selectedItem}
-            coLocatedCount={selectedCoLocatedCount}
+            coLocatedCount={selectedGroup?.items.length ?? 1}
+            coLocatedIndex={selectedCoLocatedIndex}
+            onCycleCoLocated={cycleCoLocated}
             onClose={() => setSelectedId(null)}
           />,
           popupTarget,
@@ -328,7 +402,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
             <>
               <p role="status" className="m-0 text-sm text-muted-foreground">{items.length} pending. List is loaded in pages and may change; refresh to update.</p>
               {tileError && <p role="status" className="m-0 text-sm text-muted-foreground">Map tiles are unavailable. Use the list.</p>}
-              <VerificationMapList items={items} selectedId={selectedId} onSelect={setSelectedId} />
+              <VerificationMapList items={items} selectedId={selectedId} onSelect={selectProperty} />
             </>
           )}
         </section>
