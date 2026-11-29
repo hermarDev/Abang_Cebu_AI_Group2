@@ -1,5 +1,5 @@
-import { RouteLoading } from "@/components/ui/RouteLoading";
+import { AuthLoading } from "@/components/auth/AuthLoading";
 
 export default function Loading() {
-  return <RouteLoading label="Loading registration" />;
+  return <AuthLoading label="Loading registration" mode="sign-up" />;
 }
