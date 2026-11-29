@@ -16,13 +16,14 @@ export function FinderOverlayHost({
 }) {
   const pathname = usePathname();
   const overlaySegment = useSelectedLayoutSegment("overlay");
+  const isMapRoute = pathname === "/" || pathname === "/map";
   const hasOverlay =
-    pathname !== "/" &&
-    pathname !== "/map" &&
+    !isMapRoute &&
     Boolean(overlaySegment) &&
     overlaySegment !== "__PAGE__" &&
     overlaySegment !== "__DEFAULT__" &&
     overlaySegment !== "map";
+  const hideBackground = !isMapRoute;
   const overlayRef = useRef<HTMLDivElement>(null);
   const backgroundRef = useRef<HTMLDivElement>(null);
   const wasOverlayRef = useRef(false);
@@ -53,9 +54,15 @@ export function FinderOverlayHost({
     <>
       <div
         ref={backgroundRef}
-        inert={hasOverlay ? true : undefined}
-        aria-hidden={hasOverlay || undefined}
-        className={hasOverlay ? "relative z-0 pointer-events-none" : "relative z-0"}
+        inert={hideBackground ? true : undefined}
+        aria-hidden={hideBackground || undefined}
+        className={
+          hasOverlay
+            ? "relative z-0 pointer-events-none"
+            : hideBackground
+              ? "hidden"
+              : "relative z-0"
+        }
       >
         {children}
       </div>
