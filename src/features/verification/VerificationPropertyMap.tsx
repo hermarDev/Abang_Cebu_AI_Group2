@@ -228,7 +228,10 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     () => items?.find((item) => item.id === selectedId) ?? null,
     [items, selectedId],
   );
-  const selectedCoords = selectedItem ? mapCoordinates(selectedItem) : null;
+  const selectedCoords = useMemo(
+    () => (selectedItem ? mapCoordinates(selectedItem) : null),
+    [selectedItem],
+  );
   const selectedGroup = selectedCoords ? coordinateGroups.get(coordKey(selectedCoords)) ?? null : null;
   const selectedCoLocatedIndex = selectedGroup && selectedItem
     ? Math.max(0, selectedGroup.items.findIndex((i) => i.id === selectedItem.id))
