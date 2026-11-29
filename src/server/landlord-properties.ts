@@ -158,6 +158,195 @@ export type LandlordMapData = {
   loadError: boolean;
 };
 
+type PortfolioUnitRow = {
+  id: string;
+  property_id: string;
+  unit_number: string | null;
+  rental_type: string | null;
+  monthly_rent: number | null;
+  max_occupants: number | null;
+  is_available: boolean;
+  is_retired?: boolean | null;
+};
+
+type PortfolioPropertyRow = {
+  id: string;
+  title: string | null;
+  description: string | null;
+  property_type: string | null;
+  street_address: string | null;
+  city: string | null;
+  status: string;
+};
+
+type PortfolioListingRow = {
+  id: string;
+  title: string | null;
+  price: number | string | null;
+  property_type: string | null;
+  address: string | null;
+  city: string | null;
+  is_available: boolean;
+  status: string;
+  image_urls: unknown;
+};
+
+type PortfolioDraftRow = { id: string; payload: unknown; revision: number };
+type PortfolioDraftTarget = { draftId: string; revision: number };
+
+function mapPropertyToPortfolioItem(
+  p: PortfolioPropertyRow,
+  { propUnits, unitsError, submission, target, feedback, photos }: {
+    propUnits: PortfolioUnitRow[];
+    unitsError: boolean;
+    submission: SubmissionRow | undefined;
+    target: PortfolioDraftTarget | undefined;
+    feedback: string | undefined;
+    photos: string[];
+  },
+): LandlordManagedProperty {
+  const totalUnitsCount = propUnits.length;
+  const availableUnitsCount = propUnits.filter((u) => u.is_available).length;
+  const unit = propUnits[0];
+  const amenities = amenityLabels(submission?.snapshot_payload?.amenities);
+
+  let status: LandlordManagedProperty["status"] = "pending";
+  let statusLabel = "Pending review";
+  let isAvailable = false;
+  const availabilityKnown = !unitsError;
+  const hasPendingRevision = p.status === "approved" && submission?.review_status === "pending";
+
+  if (p.status === "approved") {
+    status = "published";
+    if (!availabilityKnown) {
+      statusLabel = "Published · Availability unknown";
+      isAvailable = false;
+    } else if (totalUnitsCount > 1) {
+      isAvailable = availableUnitsCount > 0;
+      statusLabel =
+        availableUnitsCount > 0
+          ? `Published · ${availableUnitsCount} of ${totalUnitsCount} units available`
+          : `Occupied · 0 of ${totalUnitsCount} available`;
+    } else {
+      isAvailable = unit?.is_available ?? false;
+      statusLabel = unit?.is_available ? "Published · Available" : "Published · Unavailable";
+    }
+  } else if (p.status === "rejected") {
+    status = "rejected";
+    statusLabel = "Changes requested";
+  } else if (p.status === "archived") {
+    status = "archived";
+    statusLabel = "Archived";
+  }
+
+  const editHref =
+    (status === "pending" || status === "rejected" || status === "published") && target
+      ? `/list-property?draftId=${encodeURIComponent(target.draftId)}&revision=${target.revision}${status === "published" ? "&lockedLocation=1" : ""}`
+      : null;
+
+  const mappedUnits: ManagedUnit[] = propUnits.map((u, idx) => ({
+    id: u.id,
+    unitNumber: u.unit_number || `Room ${idx + 1}`,
+    rentalType: u.rental_type || "private_room",
+    monthlyRent: typeof u.monthly_rent === "number" ? u.monthly_rent : null,
+    maxOccupants: typeof u.max_occupants === "number" ? u.max_occupants : null,
+    isAvailable: Boolean(u.is_available),
+  }));
+
+  return {
+    id: p.id,
+    title: p.title || "Untitled property",
+    propertyType: p.property_type || "Rental",
+    address: p.street_address || "",
+    city: p.city || "Cebu City",
+    price: typeof unit?.monthly_rent === "number" ? unit.monthly_rent : null,
+    isAvailable,
+    availabilityKnown,
+    totalUnitsCount: totalUnitsCount > 1 ? totalUnitsCount : undefined,
+    availableUnitsCount: totalUnitsCount > 1 ? availableUnitsCount : undefined,
+    units: mappedUnits.length > 0 ? mappedUnits : undefined,
+    status,
+    statusLabel,
+    hasPendingRevision,
+    rejectionReason: feedback ?? null,
+    thumbnailUrl: photos[0] ?? null,
+    imageUrls: photos,
+    description: p.description ?? submission?.snapshot_payload?.property?.description ?? null,
+    amenities,
+    editHref,
+    mapHref: `/landlord/map?selected=${encodeURIComponent(p.id)}`,
+    previewHref: `/?selected=${encodeURIComponent(p.id)}`,
+  };
+}
+
+function mapListingToPortfolioItem(l: PortfolioListingRow): LandlordManagedProperty {
+  const imgs = Array.isArray(l.image_urls) ? l.image_urls.filter((u): u is string => typeof u === "string") : [];
+  const status: LandlordManagedProperty["status"] =
+    l.status === "published" ? "published" : l.status === "archived" ? "archived" : "draft";
+  const statusLabel =
+    status === "published"
+      ? l.is_available ? "Published · Available" : "Published · Unavailable"
+      : status === "archived" ? "Archived" : "Draft";
+
+  return {
+    id: l.id,
+    title: l.title || "Untitled listing",
+    propertyType: l.property_type || "Rental",
+    address: l.address || "",
+    city: l.city || "Cebu City",
+    price: typeof l.price === "number" ? l.price : null,
+    isAvailable: Boolean(l.is_available),
+    availabilityKnown: true,
+    status,
+    statusLabel,
+    hasPendingRevision: false,
+    rejectionReason: null,
+    thumbnailUrl: imgs[0] ?? null,
+    imageUrls: imgs,
+    description: null,
+    amenities: [],
+    editHref: null,
+    mapHref: `/landlord/map?selected=${encodeURIComponent(l.id)}`,
+    previewHref: `/?selected=${encodeURIComponent(l.id)}`,
+  };
+}
+
+function mapDraftToPortfolioItem(d: PortfolioDraftRow): LandlordManagedProperty {
+  const payload = d.payload && typeof d.payload === "object" ? (d.payload as Record<string, unknown>) : null;
+  const prop = payload?.property && typeof payload.property === "object" ? (payload.property as Record<string, unknown>) : null;
+  const unit = payload?.unit && typeof payload.unit === "object" ? (payload.unit as Record<string, unknown>) : null;
+  const rawPrice = unit?.monthly_rent;
+  const priceNum = typeof rawPrice === "number" ? rawPrice : typeof rawPrice === "string" ? Number(rawPrice) : null;
+  const title = typeof prop?.title === "string" && prop.title.trim() ? prop.title.trim() : "Unfinished draft";
+  const address = typeof prop?.street_address === "string" ? prop.street_address : "";
+  const city = typeof prop?.city === "string" ? prop.city : "Cebu City";
+  const propertyType = typeof prop?.property_type === "string" && prop.property_type ? prop.property_type : "Draft";
+  const amenities = amenityLabels(payload?.amenities);
+
+  return {
+    id: `draft-${d.id}`,
+    title,
+    propertyType,
+    address,
+    city,
+    price: Number.isFinite(priceNum) ? priceNum : null,
+    isAvailable: false,
+    availabilityKnown: true,
+    status: "draft",
+    statusLabel: "Draft",
+    hasPendingRevision: false,
+    rejectionReason: null,
+    thumbnailUrl: null,
+    imageUrls: [],
+    description: typeof prop?.description === "string" ? prop.description : null,
+    amenities,
+    editHref: `/list-property?draftId=${encodeURIComponent(d.id)}&revision=${d.revision}`,
+    mapHref: null,
+    previewHref: null,
+    isDraftOnly: true,
+  };
+}
+
 /** Sign property-draft-media paths with a 1h bounded memory cache. */
 export async function signPropertyDraftMediaUrls(
   paths: string[],
@@ -325,16 +514,6 @@ async function loadLandlordPortfolio(
   const draftsError = Boolean(draftsRes.error);
 
   const propertyIds = (properties ?? []).map((p) => p.id);
-  type PortfolioUnitRow = {
-    id: string;
-    property_id: string;
-    unit_number: string | null;
-    rental_type: string | null;
-    monthly_rent: number | null;
-    max_occupants: number | null;
-    is_available: boolean;
-    is_retired?: boolean | null;
-  };
   const { units, error: unitsError } = await fetchActivePropertyUnits<PortfolioUnitRow>(
     supabase,
     propertyIds,
@@ -384,81 +563,16 @@ async function loadLandlordPortfolio(
   // 1. Submitted properties (approved/published, pending, rejected, archived)
   for (const p of properties ?? []) {
     const propUnits = unitsByPropertyId.get(p.id) ?? [];
-    const totalUnitsCount = propUnits.length;
-    const availableUnitsCount = propUnits.filter((u) => u.is_available).length;
-    const unit = propUnits[0];
-    const sub = activeSubmissions.get(p.id);
-    const target = draftTargets.get(p.id);
-    const photos = photoPaths(sub, userId).map((path) => signed.get(path)).filter((u): u is string => Boolean(u));
-    const amenities = amenityLabels(sub?.snapshot_payload?.amenities);
-
-    let status: LandlordManagedProperty["status"] = "pending";
-    let statusLabel = "Pending review";
-    let isAvailable = false;
-    const availabilityKnown = !unitsError;
-    const hasPendingRevision = p.status === "approved" && sub?.review_status === "pending";
-
-    if (p.status === "approved") {
-      status = "published";
-      if (!availabilityKnown) {
-        statusLabel = "Published · Availability unknown";
-        isAvailable = false;
-      } else if (totalUnitsCount > 1) {
-        isAvailable = availableUnitsCount > 0;
-        statusLabel =
-          availableUnitsCount > 0
-            ? `Published · ${availableUnitsCount} of ${totalUnitsCount} units available`
-            : `Occupied · 0 of ${totalUnitsCount} available`;
-      } else {
-        isAvailable = unit?.is_available ?? false;
-        statusLabel = unit?.is_available ? "Published · Available" : "Published · Unavailable";
-      }
-    } else if (p.status === "rejected") {
-      status = "rejected";
-      statusLabel = "Changes requested";
-    } else if (p.status === "archived") {
-      status = "archived";
-      statusLabel = "Archived";
-    }
-
-    const editHref =
-      (status === "pending" || status === "rejected" || status === "published") && target
-        ? `/list-property?draftId=${encodeURIComponent(target.draftId)}&revision=${target.revision}${status === "published" ? "&lockedLocation=1" : ""}`
-        : null;
-
-    const mappedUnits: ManagedUnit[] = propUnits.map((u, idx) => ({
-      id: u.id,
-      unitNumber: u.unit_number || `Room ${idx + 1}`,
-      rentalType: u.rental_type || "private_room",
-      monthlyRent: typeof u.monthly_rent === "number" ? u.monthly_rent : null,
-      maxOccupants: typeof u.max_occupants === "number" ? u.max_occupants : null,
-      isAvailable: Boolean(u.is_available),
+    const submission = activeSubmissions.get(p.id);
+    const photos = photoPaths(submission, userId).map((path) => signed.get(path)).filter((u): u is string => Boolean(u));
+    items.push(mapPropertyToPortfolioItem(p, {
+      propUnits,
+      unitsError,
+      submission,
+      target: draftTargets.get(p.id),
+      feedback: feedback.get(p.id),
+      photos,
     }));
-
-    items.push({
-      id: p.id,
-      title: p.title || "Untitled property",
-      propertyType: p.property_type || "Rental",
-      address: p.street_address || "",
-      city: p.city || "Cebu City",
-      price: typeof unit?.monthly_rent === "number" ? unit.monthly_rent : null,
-      isAvailable,
-      availabilityKnown,
-      totalUnitsCount: totalUnitsCount > 1 ? totalUnitsCount : undefined,
-      availableUnitsCount: totalUnitsCount > 1 ? availableUnitsCount : undefined,
-      units: mappedUnits.length > 0 ? mappedUnits : undefined,
-      status,
-      statusLabel,
-      hasPendingRevision,
-      rejectionReason: feedback.get(p.id) ?? null,
-      thumbnailUrl: photos[0] ?? null,
-      imageUrls: photos,
-      description: p.description ?? sub?.snapshot_payload?.property?.description ?? null,
-      amenities,
-      editHref,
-      mapHref: `/landlord/map?selected=${encodeURIComponent(p.id)}`,
-      previewHref: `/?selected=${encodeURIComponent(p.id)}`,
-    });
   }
 
   // 2. Legacy / directly published listings (do NOT cross-dedupe against properties table)
@@ -466,73 +580,14 @@ async function loadLandlordPortfolio(
   for (const l of listings ?? []) {
     if (seenListingIds.has(l.id)) continue;
     seenListingIds.add(l.id);
-    const imgs = Array.isArray(l.image_urls) ? l.image_urls.filter((u): u is string => typeof u === "string") : [];
-    const status: LandlordManagedProperty["status"] =
-      l.status === "published" ? "published" : l.status === "archived" ? "archived" : "draft";
-    const statusLabel =
-      status === "published"
-        ? l.is_available ? "Published · Available" : "Published · Unavailable"
-        : status === "archived" ? "Archived" : "Draft";
-    items.push({
-      id: l.id,
-      title: l.title || "Untitled listing",
-      propertyType: l.property_type || "Rental",
-      address: l.address || "",
-      city: l.city || "Cebu City",
-      price: typeof l.price === "number" ? l.price : null,
-      isAvailable: Boolean(l.is_available),
-      availabilityKnown: true,
-      status,
-      statusLabel,
-      hasPendingRevision: false,
-      rejectionReason: null,
-      thumbnailUrl: imgs[0] ?? null,
-      imageUrls: imgs,
-      description: null,
-      amenities: [],
-      editHref: null,
-      mapHref: `/landlord/map?selected=${encodeURIComponent(l.id)}`,
-      previewHref: `/?selected=${encodeURIComponent(l.id)}`,
-    });
+    items.push(mapListingToPortfolioItem(l));
   }
 
   // 3. Saved drafts not yet submitted or superseded
   const submittedDraftIds = new Set((submissions ?? []).map((s) => s.draft_id));
   for (const d of drafts ?? []) {
     if (submittedDraftIds.has(d.id)) continue;
-    const payload = d.payload && typeof d.payload === "object" ? (d.payload as Record<string, unknown>) : null;
-    const prop = payload?.property && typeof payload.property === "object" ? (payload.property as Record<string, unknown>) : null;
-    const unit = payload?.unit && typeof payload.unit === "object" ? (payload.unit as Record<string, unknown>) : null;
-    const rawPrice = unit?.monthly_rent;
-    const priceNum = typeof rawPrice === "number" ? rawPrice : typeof rawPrice === "string" ? Number(rawPrice) : null;
-    const title = typeof prop?.title === "string" && prop.title.trim() ? prop.title.trim() : "Unfinished draft";
-    const address = typeof prop?.street_address === "string" ? prop.street_address : "";
-    const city = typeof prop?.city === "string" ? prop.city : "Cebu City";
-    const propertyType = typeof prop?.property_type === "string" && prop.property_type ? prop.property_type : "Draft";
-    const amenities = amenityLabels(payload?.amenities);
-
-    items.push({
-      id: `draft-${d.id}`,
-      title,
-      propertyType,
-      address,
-      city,
-      price: Number.isFinite(priceNum) ? priceNum : null,
-      isAvailable: false,
-      availabilityKnown: true,
-      status: "draft",
-      statusLabel: "Draft",
-      hasPendingRevision: false,
-      rejectionReason: null,
-      thumbnailUrl: null,
-      imageUrls: [],
-      description: typeof prop?.description === "string" ? prop.description : null,
-      amenities,
-      editHref: `/list-property?draftId=${encodeURIComponent(d.id)}&revision=${d.revision}`,
-      mapHref: null,
-      previewHref: null,
-      isDraftOnly: true,
-    });
+    items.push(mapDraftToPortfolioItem(d));
   }
 
   const truncated = Boolean(

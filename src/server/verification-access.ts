@@ -1,7 +1,7 @@
 import { createRateLimiter } from "@/server/rate-limit";
 import {
   callTypedRpc,
-  checkRateLimit,
+  createRateLimited,
   createRoleGuard,
   jsonError,
   jsonOk,
@@ -32,7 +32,7 @@ export function verifierRpc(
 }
 
 export function rateLimited(limiter: typeof verificationLimiter, request: Request, actor: string) {
-  return checkRateLimit(limiter, request, actor, "Too many actions. Please wait before trying again.");
+  return createRateLimited(limiter, "Too many actions. Please wait before trying again.")(request, actor);
 }
 
 export const isValidVerificationStatus = (val: unknown): val is "verified" | "flagged" =>

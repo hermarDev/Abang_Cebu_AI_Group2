@@ -1,7 +1,7 @@
 import { createRateLimiter } from "@/server/rate-limit";
 import {
   callTypedRpc,
-  checkRateLimit,
+  createRateLimited,
   createRoleGuard,
   jsonError,
   jsonOk,
@@ -51,5 +51,5 @@ export function adminRpc(
 }
 
 export function rateLimited(limiter: typeof adminLifecycleLimiter, request: Request, actor: string) {
-  return checkRateLimit(limiter, request, actor, "Too many admin actions. Please wait before trying again.");
+  return createRateLimited(limiter, "Too many admin actions. Please wait before trying again.")(request, actor);
 }

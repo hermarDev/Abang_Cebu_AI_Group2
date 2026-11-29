@@ -113,6 +113,14 @@ describe("support-desk-access helpers", () => {
     expect(await readJsonObject(bad)).toBeNull();
   });
 
+  it("readJsonObject rejects bodies larger than 64 KiB", async () => {
+    const oversized = new Request("http://localhost", {
+      method: "POST",
+      body: "x".repeat(64 * 1024 + 1),
+    });
+    expect(await readJsonObject(oversized)).toBeNull();
+  });
+
   it("supportDeskRpc handles valid and invalid client instances", async () => {
     expect(await supportDeskRpc(null, "support_desk_list_tickets")).toEqual({
       data: null,

@@ -9,6 +9,7 @@
     "lint": "eslint",
     "postinstall": "node scripts/copy-maplibre-workers.mjs",
     "test": "vitest run",
+    "test:sql": "bash scripts/test-sql.sh",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:api": "playwright test tests/api.spec.ts",
