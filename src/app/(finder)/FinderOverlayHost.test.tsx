@@ -59,4 +59,18 @@ describe("FinderOverlayHost", () => {
     expect(html).toContain('data-finder-overlay="(.)messages"');
     expect(html).toContain("<main>Messages</main>");
   });
+
+  it("hides background map/loading on non-map routes while overlay segment is not yet active", () => {
+    mocks.pathname = "/account";
+    mocks.segment = "__PAGE__";
+    const html = renderToStaticMarkup(
+      <FinderOverlayHost overlay={null}>
+        <main>Map</main>
+      </FinderOverlayHost>,
+    );
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain("inert");
+    expect(html).toContain('class="hidden"');
+    expect(html).not.toContain("data-finder-overlay");
+  });
 });
