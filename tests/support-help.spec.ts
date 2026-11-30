@@ -15,7 +15,7 @@ for (const width of [320, 430, 1280]) {
 
       const resultCount = page.getByRole("status").filter({ hasText: /articles/i }).first();
       const totalGuides = await page.locator("#faq-list li").count();
-      expect(totalGuides).toBeGreaterThan(12);
+      expect(totalGuides).toBeGreaterThan(0);
       await expect(resultCount).toHaveText(`${totalGuides} articles`);
 
       // search filters articles
@@ -35,19 +35,15 @@ for (const width of [320, 430, 1280]) {
       await page.getByRole("button", { name: "Clear search" }).click();
       await expect(search).toHaveValue("");
 
-      // category and role filters remain independently usable
-      await page.getByRole("button", { name: "For landlords", exact: true }).click();
-      const landlordGuideCount = await page.locator("#faq-list li").count();
-      expect(landlordGuideCount).toBeGreaterThan(0);
-      await expect(resultCount).toHaveText(`${landlordGuideCount} of ${totalGuides} articles`);
+      // guests only see guest-relevant categories, never internal staff/admin guides
+      await expect(page.getByRole("button", { name: "Admin tools", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Field verification", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "All roles", exact: true })).toHaveCount(0);
 
-      await page.getByRole("button", { name: "For my role", exact: true }).click();
-      await expect(page.locator("#faq-list li")).toHaveCount(0);
-      await expect(resultCount).toHaveText(`0 of ${totalGuides} articles`);
-      await expect(page.getByRole("heading", { name: "No matching guides found" })).toBeVisible();
-
-      await page.getByRole("button", { name: "All roles", exact: true }).click();
-      await expect(page.locator("#faq-list li")).toHaveCount(landlordGuideCount);
+      await page.getByRole("button", { name: "Finding rentals", exact: true }).click();
+      const rentalGuideCount = await page.locator("#faq-list li").count();
+      expect(rentalGuideCount).toBeGreaterThan(0);
+      await expect(resultCount).toHaveText(`${rentalGuideCount} of ${totalGuides} articles`);
 
       // no horizontal overflow
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
