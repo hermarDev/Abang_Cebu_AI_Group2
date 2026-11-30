@@ -66,10 +66,19 @@ describe("GET /api/rentals", () => {
     expect(body.rentals[0].description).toBe("No description provided.");
   });
 
+  it("ignores unsupported listings instead of failing the feed", async () => {
+    query.limit.mockResolvedValue({
+      data: [{ status: "published", is_available: true, currency: "USD", rental_period: "monthly" }],
+      error: null,
+    });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ rentals: [] });
+  });
+
   it.each([
     { data: null, error: { message: "secret token internal SQL owner@email.test" } },
     { data: null, error: null },
-    { data: [{ status: "draft" }], error: null },
     { data: {}, error: null },
   ])("returns generic 503 for data failures without a synthetic fallback", async (result) => {
     query.limit.mockResolvedValue(result);

@@ -2,6 +2,7 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { signProfileAvatars } from "@/lib/profile-avatar";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { readBoundedJson } from "@/server/bounded-body";
 import type { createRateLimiter } from "@/server/rate-limit";
 import { signSubmittedPhotos } from "@/server/rentals/public-rentals";
 
@@ -39,9 +40,13 @@ export function limited(limiter: ReturnType<typeof createRateLimiter>, request: 
   return reply({ error: "Too many messages. Please wait before trying again.", retryAfterSeconds }, 429, { "Retry-After": String(retryAfterSeconds) });
 }
 
-export async function readJson(request: Request): Promise<Record<string, unknown>> {
+export async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
   try {
-    const body: unknown = await request.json();
+    const parsed = await readBoundedJson(request);
+    if (!parsed.ok) {
+      return parsed.reason === "too_large" ? reply({ error: "Request body is too large." }, 413) : {};
+    }
+    const body = parsed.data;
     return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   } catch {
     return {};

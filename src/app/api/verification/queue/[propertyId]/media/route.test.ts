@@ -141,6 +141,19 @@ describe("POST /api/verification/queue/[propertyId]/media", () => {
     expect(mocks.upload).toHaveBeenCalled();
   });
 
+  it("treats storage status 409 as an already-uploaded proof", async () => {
+    mocks.upload.mockResolvedValue({ data: null, error: { status: 409, message: "Conflict" } });
+    const fd = new FormData();
+    fd.append("operationId", opId);
+    fd.append("kind", "proof");
+    fd.append("file", new File([pngHeader], "proof.png", { type: "image/png" }));
+
+    const res = await postForm(fd);
+
+    expect(res.status).toBe(200);
+    expect(mocks.createSignedUrl).toHaveBeenCalledOnce();
+  });
+
   it("returns 404 when property is not in the active pending verification queue", async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: null });
     const fd = new FormData();

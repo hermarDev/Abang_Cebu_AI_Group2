@@ -9,6 +9,7 @@ async function setBlock(request: Request) {
     if (limit) return limit;
     const blocking = request.method === "POST";
     const body = await readJson(request);
+    if (body instanceof Response) return body;
     const targetUserId = typeof body.targetUserId === "string" || blocking ? body.targetUserId : new URL(request.url).searchParams.get("targetUserId");
     const { reason } = body;
     if (typeof targetUserId !== "string" || !uuidPattern.test(targetUserId)) return reply({ error: "Choose a valid account." }, 400);

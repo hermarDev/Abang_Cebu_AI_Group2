@@ -147,6 +147,22 @@ describe("loadPublicRentals", () => {
     ]);
   });
 
+  it.each([
+    ["non-PHP currency", { currency: "USD" }],
+    ["non-monthly period", { rental_period: "daily" }],
+  ])("skips published listings with %s and keeps valid listings", async (_name, unsupported) => {
+    const supabase = mockSupabase(
+      { data: [publishedRow("valid"), { ...publishedRow("unsupported"), ...unsupported }], error: null },
+      { data: [], error: null },
+    );
+
+    const result = await loadPublicRentals(supabase, null, { signPhotos: false });
+
+    expect(result).toMatchObject({ status: "ok" });
+    if (result.status !== "ok") return;
+    expect(result.rentals.map((rental) => rental.id)).toEqual(["valid"]);
+  });
+
   it("marks either failed or capped source incomplete", async () => {
     const ok = { data: [], error: null };
     const failed = { data: null, error: { message: "failed" } };

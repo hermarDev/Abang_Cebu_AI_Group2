@@ -157,7 +157,7 @@ async function fetchPublicRentals(
     try {
       return [mapListing(row)];
     } catch (err) {
-      if (err instanceof Error && err.message === "Invalid listing") {
+      if (err instanceof Error && (err.message === "Invalid listing" || err.message === "Unsupported listing")) {
         return [];
       }
       throw err;
