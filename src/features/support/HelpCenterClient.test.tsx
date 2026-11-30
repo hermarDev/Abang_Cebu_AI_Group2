@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { HelpCenterClient } from "./HelpCenterClient";
 import {
   getHelpFaqItemsForRole,
-  HELP_FAQ_CATEGORIES,
   HELP_FAQ_ITEMS,
   HELP_FAQ_ROLES,
 } from "@/lib/support/constants";
@@ -35,24 +34,30 @@ describe("HelpCenterClient", () => {
   });
 
   it("renders searchable FAQ input with leading search icon, clear button markup, and aria-live polite count", () => {
+    const landlordFaqs = getHelpFaqItemsForRole("landlord");
     const html = renderToStaticMarkup(
-      <HelpCenterClient backHref="/landlord/dashboard" backLabel="Back to workspace" />
+      <HelpCenterClient backHref="/landlord/dashboard" backLabel="Back to workspace" userRole="landlord" />
     );
 
     expect(html).toContain('placeholder="Search guides, questions, or keywords…');
     expect(html).toContain('aria-label="Search help articles"');
     expect(html).toContain('aria-live="polite"');
-    expect(html).toContain(`${HELP_FAQ_ITEMS.length} articles`);
+    expect(html).toContain(`${landlordFaqs.length} articles`);
   });
 
-  it("renders category filter chips from HELP_FAQ_CATEGORIES with aria-pressed state", () => {
+  it("renders only role-relevant category filter chips with aria-pressed state", () => {
     const html = renderToStaticMarkup(
-      <HelpCenterClient backHref="/" backLabel="Back to map" />
+      <HelpCenterClient backHref="/" backLabel="Back to map" userRole="renter" />
     );
 
-    for (const cat of HELP_FAQ_CATEGORIES) {
-      expect(html).toContain(cat.label.replace(/&/g, "&amp;"));
-    }
+    expect(html).toContain("All topics");
+    expect(html).toContain("Finding rentals");
+    expect(html).toContain("Messaging &amp; safety");
+    expect(html).not.toContain("For landlords");
+    expect(html).not.toContain("Field verification");
+    expect(html).not.toContain("Admin tools");
+    expect(html).not.toContain("/admin/");
+    expect(html).not.toContain("/verification/");
 
     // Default category 'all' should be pressed
     expect(html).toContain('aria-pressed="true"');
@@ -61,15 +66,21 @@ describe("HelpCenterClient", () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*>Finding rentals<\/button>/);
   });
 
-  it("offers For my role and All roles filters with controls linked to the guide list", () => {
-    const html = renderToStaticMarkup(
-      <HelpCenterClient backHref="/" backLabel="Back to map" userRole="landlord" />
+  it("exposes For my role and All roles filters only to active admins", () => {
+    const landlordHtml = renderToStaticMarkup(
+      <HelpCenterClient backHref="/landlord/dashboard" backLabel="Back to workspace" userRole="landlord" />
     );
+    expect(landlordHtml).not.toContain('aria-label="Filter guides by role"');
+    expect(landlordHtml).not.toContain("Admin tools");
+    expect(landlordHtml).not.toContain("Field verification");
 
-    expect(html).toContain('aria-label="Filter guides by role"');
-    expect(html).toMatch(/aria-pressed="false" aria-controls="faq-list"[^>]*>\s*For my role/);
-    expect(html).toMatch(/aria-pressed="true" aria-controls="faq-list"[^>]*>\s*All roles/);
-    expect(html).toContain('id="faq-list"');
+    const adminHtml = renderToStaticMarkup(
+      <HelpCenterClient backHref="/admin/dashboard" backLabel="Back to admin workspace" userRole="admin" />
+    );
+    expect(adminHtml).toContain('aria-label="Filter guides by role"');
+    expect(adminHtml).toMatch(/aria-pressed="true" aria-controls="faq-list"[^>]*>\s*For my role/);
+    expect(adminHtml).toMatch(/aria-pressed="false" aria-controls="faq-list"[^>]*>\s*All roles/);
+    expect(adminHtml).toContain('id="faq-list"');
   });
 
   it("filters the FAQ data by all six supported roles", () => {
@@ -86,11 +97,12 @@ describe("HelpCenterClient", () => {
   });
 
   it("renders accessible accordion list with proper native aria attributes", () => {
+    const guestFaqs = getHelpFaqItemsForRole("guest");
     const html = renderToStaticMarkup(
       <HelpCenterClient backHref="/" backLabel="Back to map" />
     );
 
-    for (const faq of HELP_FAQ_ITEMS) {
+    for (const faq of guestFaqs) {
       const triggerId = `faq-trigger-${faq.id}`;
       const panelId = `faq-panel-${faq.id}`;
 

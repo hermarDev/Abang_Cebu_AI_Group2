@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 import {
   getHelpFaqItemsForRole,
   HELP_FAQ_CATEGORIES,
-  HELP_FAQ_ITEMS,
   HELP_FAQ_ROLES,
   type HelpFaqCategoryId,
   type HelpFaqItem,
@@ -23,6 +22,7 @@ export interface HelpCenterClientProps {
   userRole?: string | null;
   isSuspended?: boolean;
   isLandlordMobile?: boolean;
+  faqItems?: HelpFaqItem[];
 }
 
 interface QuickGuidanceAction {
@@ -153,19 +153,31 @@ export function HelpCenterClient({
   userRole,
   isSuspended = false,
   isLandlordMobile = false,
+  faqItems,
 }: HelpCenterClientProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<HelpFaqCategoryId>("all");
-  const [showAllRoles, setShowAllRoles] = useState(true);
+  const [showAllRoles, setShowAllRoles] = useState(false);
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
   const searchInputId = useId();
   const currentRole = HELP_FAQ_ROLES.find((role) => role === userRole) ?? "guest";
+  const canBrowseAllRoles = currentRole === "admin" && !isSuspended;
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
-  const roleFaqs = useMemo(
-    () => showAllRoles ? HELP_FAQ_ITEMS : getHelpFaqItemsForRole(currentRole),
-    [currentRole, showAllRoles]
-  );
+  const roleFaqs = useMemo(() => {
+    const baseItems = faqItems ?? getHelpFaqItemsForRole(currentRole);
+    if (canBrowseAllRoles && showAllRoles) {
+      return baseItems;
+    }
+    return baseItems.filter((item) => item.roles.includes(currentRole));
+  }, [canBrowseAllRoles, currentRole, faqItems, showAllRoles]);
+
+  const visibleCategories = useMemo(() => {
+    const present = new Set(roleFaqs.map((item) => item.category));
+    return HELP_FAQ_CATEGORIES.filter(
+      (cat) => cat.id === "all" || present.has(cat.id),
+    );
+  }, [roleFaqs]);
 
   const filteredFaqs = useMemo(() => {
     return roleFaqs.filter((item: HelpFaqItem) => {
@@ -214,7 +226,7 @@ export function HelpCenterClient({
   function resetFilters() {
     setSearchQuery("");
     setSelectedCategory("all");
-    setShowAllRoles(true);
+    setShowAllRoles(false);
     setOpenIds(new Set());
   }
 
@@ -249,7 +261,7 @@ export function HelpCenterClient({
                   Help Center
                 </h1>
                 <p className="mb-0 mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                  Find answers about rental search, property listings, field verification, support tickets, and your account.
+                  Find answers about guides, support tickets, safety, and your account.
                 </p>
               </div>
               <Link
@@ -297,9 +309,9 @@ export function HelpCenterClient({
                 Frequently Asked Questions
               </h2>
               <p role="status" aria-live="polite" className="text-xs font-medium text-muted-foreground">
-                {filteredFaqs.length === HELP_FAQ_ITEMS.length
-                  ? `${HELP_FAQ_ITEMS.length} articles`
-                  : `${filteredFaqs.length} of ${HELP_FAQ_ITEMS.length} articles`}
+                {filteredFaqs.length === roleFaqs.length
+                  ? `${roleFaqs.length} articles`
+                  : `${filteredFaqs.length} of ${roleFaqs.length} articles`}
               </p>
             </div>
 
@@ -330,40 +342,42 @@ export function HelpCenterClient({
               )}
             </div>
 
-            <div
-              className="flex flex-wrap items-center gap-2 pt-1"
-              role="group"
-              aria-label="Filter guides by role"
-            >
-              <button
-                type="button"
-                aria-pressed={!showAllRoles}
-                aria-controls="faq-list"
-                onClick={() => setShowAllRoles(false)}
-                className={cn(
-                  "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
-                  !showAllRoles
-                    ? "bg-action text-action-foreground shadow-xs"
-                    : "border border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
+            {canBrowseAllRoles && (
+              <div
+                className="flex flex-wrap items-center gap-2 pt-1"
+                role="group"
+                aria-label="Filter guides by role"
               >
-                For my role
-              </button>
-              <button
-                type="button"
-                aria-pressed={showAllRoles}
-                aria-controls="faq-list"
-                onClick={() => setShowAllRoles(true)}
-                className={cn(
-                  "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
-                  showAllRoles
-                    ? "bg-action text-action-foreground shadow-xs"
-                    : "border border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                All roles
-              </button>
-            </div>
+                <button
+                  type="button"
+                  aria-pressed={!showAllRoles}
+                  aria-controls="faq-list"
+                  onClick={() => setShowAllRoles(false)}
+                  className={cn(
+                    "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
+                    !showAllRoles
+                      ? "bg-action text-action-foreground shadow-xs"
+                      : "border border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  For my role
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showAllRoles}
+                  aria-controls="faq-list"
+                  onClick={() => setShowAllRoles(true)}
+                  className={cn(
+                    "inline-flex min-h-11 items-center justify-center rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
+                    showAllRoles
+                      ? "bg-action text-action-foreground shadow-xs"
+                      : "border border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  All roles
+                </button>
+              </div>
+            )}
 
             {/* Category Filter Chips */}
             <div
@@ -371,7 +385,7 @@ export function HelpCenterClient({
               role="group"
               aria-label="Filter guides by category"
             >
-              {HELP_FAQ_CATEGORIES.map((cat) => {
+              {visibleCategories.map((cat) => {
                 const isSelected = selectedCategory === cat.id;
                 return (
                   <button

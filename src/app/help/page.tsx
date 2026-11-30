@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import { loadProfile } from "@/lib/supabase/profile";
 import { HelpCenterClient } from "@/features/support/HelpCenterClient";
 import { LandlordMobileNav } from "@/features/landlord/LandlordMobileNav";
+import {
+  getHelpFaqItemsForRole,
+  HELP_FAQ_ITEMS,
+  HELP_FAQ_ROLES,
+} from "@/lib/support/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +44,11 @@ export default async function HelpPage() {
             : "Back to map";
 
   const isLandlordMobile = userRole === "landlord" && !isSuspended;
+  const currentRole = HELP_FAQ_ROLES.find((role) => role === userRole) ?? "guest";
+  const faqItems =
+    currentRole === "admin" && !isSuspended
+      ? HELP_FAQ_ITEMS
+      : getHelpFaqItemsForRole(currentRole);
 
   return (
     <>
@@ -48,6 +58,7 @@ export default async function HelpPage() {
         userRole={userRole}
         isSuspended={isSuspended}
         isLandlordMobile={isLandlordMobile}
+        faqItems={faqItems}
       />
       {isLandlordMobile && user && <LandlordMobileNav userId={user.id} />}
     </>
