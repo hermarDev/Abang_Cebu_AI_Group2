@@ -68,6 +68,16 @@ describe("PropertyDetailsSheet", () => {
     expect(html).toContain("This listing is awaiting staff verification");
   });
 
+  it("renders Verified property badge for fully_verified listings", () => {
+    const html = renderToStaticMarkup(
+      <PropertyDetailsSheetBody
+        rental={{ ...baseRental, verificationStatus: "fully_verified" }}
+      />
+    );
+
+    expect(html).toContain("Verified property");
+  });
+
   it("renders empty state placeholder when no photos are present", () => {
     const noPhotoRental: RentalResult = {
       ...baseRental,
