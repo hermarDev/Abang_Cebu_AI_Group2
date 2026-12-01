@@ -352,7 +352,7 @@ export function AdminAccountsManager({ userId, initialRole, initialStatus }: { u
 
   return <section aria-label="Account management" className="grid gap-4">
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-      <div className="grid w-full min-w-0 grid-cols-2 gap-2.5 sm:gap-3 lg:flex-1 lg:grid-cols-[10rem_10rem_11rem_minmax(0,1fr)]">
+      <div className="grid w-full min-w-0 grid-cols-2 gap-2.5 sm:gap-3 lg:flex-1 lg:grid-cols-[14.5rem_10rem_11rem_minmax(0,1fr)]">
         <Select aria-label="Filter by role" options={roleOptions} value={role} onValueChange={(val) => { setRole(val); setPage(1); }} className="h-11 min-w-0 whitespace-nowrap" />
         <Select aria-label="Filter by status" options={statusOptions} value={status} onValueChange={(val) => { setStatus(val); setPage(1); }} className="h-11 min-w-0 whitespace-nowrap" />
         <Select aria-label="Sort accounts" options={sortOptions} value={sortBy} onValueChange={(val) => { setSortBy(val); setPage(1); }} className="h-11 min-w-0 whitespace-nowrap col-span-2 sm:col-span-1 lg:col-span-1" />
