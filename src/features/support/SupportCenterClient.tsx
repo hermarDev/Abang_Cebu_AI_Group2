@@ -54,6 +54,7 @@ import {
   formatTicketDate,
   generateUuid,
 } from "./support-ticket-helpers";
+import { SupportTicketDetail } from "./SupportTicketDetail";
 
 export interface SupportCenterClientProps {
   authenticated: boolean;
@@ -1109,61 +1110,13 @@ export function SupportCenterClient({
                               </button>
                             </div>
 
-                            {/* Details Region */}
                             {isExpanded && (
-                              <div className="mt-3 space-y-2.5 border-t border-border/60 pt-2.5">
-                                <div>
-                                  <p className="m-0 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                    Your description
-                                  </p>
-                                  <p className="m-0 mt-1 whitespace-pre-wrap text-foreground/90 leading-relaxed">
-                                    {t.description}
-                                  </p>
-                                </div>
-
-                                {t.relatedListingId && (
-                                  <div>
-                                    <p className="m-0 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                      Related listing
-                                    </p>
-                                    <p className="m-0 mt-0.5 font-mono text-[11px] text-muted-foreground break-all">
-                                      {t.relatedListingId}
-                                    </p>
-                                  </div>
-                                )}
-
-                                {t.attachments && t.attachments.length > 0 && (
-                                  <div>
-                                    <p className="m-0 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                      Attachments
-                                    </p>
-                                    <div className="mt-1 flex flex-wrap gap-1.5">
-                                      {t.attachments.map((att) => (
-                                        <button
-                                          key={att.storagePath || att.fileName}
-                                          type="button"
-                                          onClick={() =>
-                                            handleDownloadAttachment(t.id, att.storagePath)
-                                          }
-                                          disabled={!att.storagePath}
-                                          className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer disabled:cursor-default disabled:opacity-75"
-                                        >
-                                          <Download size={11} aria-hidden="true" />
-                                          <span className="max-w-32 truncate">{att.fileName}</span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Support Resolution & Admin Response Banners */}
-                                <SupportTicketReplies
-                                  supportResolutionNote={t.supportResolutionNote}
-                                  adminResponse={t.adminResponse}
-                                />
-                              </div>
+                              <SupportTicketDetail
+                                ticket={t}
+                                onDownloadAttachment={handleDownloadAttachment}
+                              />
                             )}
-                          </li>
+</li>
                         );
                       })}
                     </ul>

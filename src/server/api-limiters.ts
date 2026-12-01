@@ -30,6 +30,12 @@ export const placesSearchLimiter = createRateLimiter({
   maxPerActor: 30,
 });
 
+export const placesReverseLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxPerIp: 60,
+  maxPerActor: 60,
+});
+
 export const propertyDraftsLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   maxPerIp: 60,
@@ -82,4 +88,10 @@ export const accountPasswordLimiter = createRateLimiter({
   windowMs: 15 * 60_000,
   maxPerIp: 10,
   maxPerActor: 5,
+});
+
+export const accountAvatarLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxPerIp: 15,
+  maxPerActor: 10,
 });

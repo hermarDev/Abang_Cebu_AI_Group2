@@ -47,7 +47,9 @@ export async function POST(request: Request, context: Context) {
     const { threadId } = await context.params;
     if (!uuidPattern.test(threadId)) return badThread();
 
-    const { operationId, body, replyToMessageId, attachments } = await readJson(request);
+    const parsed = await readJson(request);
+    if (parsed instanceof Response) return parsed;
+    const { operationId, body, replyToMessageId, attachments } = parsed;
     if (typeof operationId !== "string" || !uuidPattern.test(operationId)) return reply({ error: "Invalid request id." }, 400);
     const validAttachments = Array.isArray(attachments) ? attachments : [];
     if (!validMessagePayload(body, validAttachments)) return invalidMessage();
@@ -78,7 +80,9 @@ export async function PATCH(request: Request, context: Context) {
     const { threadId } = await context.params;
     if (!uuidPattern.test(threadId)) return badThread();
 
-    const { action } = await readJson(request);
+    const parsed = await readJson(request);
+    if (parsed instanceof Response) return parsed;
+    const { action } = parsed;
     if (action !== "mark_read" && action !== "archive" && action !== "unarchive") return reply({ error: "Choose a valid action." }, 400);
 
     const { error } = action === "mark_read"

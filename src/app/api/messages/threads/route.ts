@@ -23,7 +23,9 @@ export async function POST(request: Request) {
     const limit = limited(inquiryLimiter, request, session.user.id);
     if (limit) return limit;
 
-    const { listingId, operationId, body } = await readJson(request);
+    const parsed = await readJson(request);
+    if (parsed instanceof Response) return parsed;
+    const { listingId, operationId, body } = parsed;
     if (typeof listingId !== "string" || !uuidPattern.test(listingId)) return reply({ error: "Choose a valid rental to message." }, 400);
     if (typeof operationId !== "string" || !uuidPattern.test(operationId)) return reply({ error: "Invalid request id." }, 400);
     if (!validMessageBody(body)) return invalidMessage();

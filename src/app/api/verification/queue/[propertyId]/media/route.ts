@@ -89,7 +89,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       upsert: false,
     });
 
-    if (uploadError && uploadError.message !== "The resource already exists") {
+    if (uploadError && uploadError.status !== 409 && uploadError.message !== "The resource already exists") {
       return jsonError("Failed to store media file. Please retry.", 503);
     }
 

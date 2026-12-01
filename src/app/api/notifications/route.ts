@@ -1,5 +1,6 @@
 import { notificationsMutationLimiter } from "@/server/api-limiters";
 import { readBoundedJson } from "@/server/bounded-body";
+import { uuidPattern } from "@/server/role-access";
 import {
   clearNotifications,
   deleteNotification,
@@ -72,7 +73,10 @@ export async function PATCH(request: Request) {
       return reply(result, 200);
     }
 
-    if (action === "mark_read" && typeof body.id === "string") {
+    if (action === "mark_read") {
+      if (typeof body.id !== "string" || !uuidPattern.test(body.id)) {
+        return reply({ error: "Invalid notification ID." }, 400);
+      }
       const result = await markNotificationRead(auth.supabase, auth.user.id, body.id);
       return reply(result, 200);
     }
@@ -103,6 +107,7 @@ export async function DELETE(request: Request) {
 
   try {
     if (id) {
+      if (!uuidPattern.test(id)) return reply({ error: "Invalid notification ID." }, 400);
       const result = await deleteNotification(auth.supabase, auth.user.id, id);
       return reply(result, 200);
     }

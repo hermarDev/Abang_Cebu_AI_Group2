@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicRentalsLimiter } from "@/server/api-limiters";
 import { invalidatePublicRentalsCache, resetSignedPhotoCache } from "@/server/rentals/public-rentals";
 import { GET } from "./route";
@@ -22,7 +22,22 @@ beforeEach(() => {
   query.limit.mockResolvedValue({ data: [], error: null });
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
 describe("GET /api/rentals", () => {
+  it.each(["", "not-a-uuid"])("returns 400 for an invalid present id: %s", async (id) => {
+    const rateLimit = vi.spyOn(publicRentalsLimiter, "checkDetailed");
+    const response = await GET(new Request(`http://localhost/api/rentals?id=${id}`));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: "Invalid rental ID." });
+    expect(rateLimit).not.toHaveBeenCalled();
+    expect(createPublicClient).not.toHaveBeenCalled();
+  });
+
   it("returns a real empty result with a bounded published/available public projection", async () => {
     const response = await GET();
     expect(response.status).toBe(200);
@@ -66,10 +81,19 @@ describe("GET /api/rentals", () => {
     expect(body.rentals[0].description).toBe("No description provided.");
   });
 
+  it("ignores unsupported listings instead of failing the feed", async () => {
+    query.limit.mockResolvedValue({
+      data: [{ status: "published", is_available: true, currency: "USD", rental_period: "monthly" }],
+      error: null,
+    });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ rentals: [] });
+  });
+
   it.each([
     { data: null, error: { message: "secret token internal SQL owner@email.test" } },
     { data: null, error: null },
-    { data: [{ status: "draft" }], error: null },
     { data: {}, error: null },
   ])("returns generic 503 for data failures without a synthetic fallback", async (result) => {
     query.limit.mockResolvedValue(result);
@@ -157,6 +181,24 @@ describe("GET /api/rentals", () => {
       expect(first.rentals[0].imageUrls).toEqual(["https://signed.test/photo"]);
       expect(second.rentals[0].imageUrls).toEqual(["https://signed.test/photo"]);
       expect(createSignedUrls).toHaveBeenCalledTimes(1);
+    });
+
+    it("serves a single rental lookup from the warm complete inventory cache", async () => {
+      vi.stubEnv("VITEST", "");
+      const id = "aaaaaaaa-0000-4000-8000-000000000001";
+      rpc.mockResolvedValue({ data: [], error: null });
+      query.limit.mockResolvedValue({ data: [{ id, title: "Rental", description: "Nice", city: "Cebu City", longitude: 123.9,
+        latitude: 10.3, price: 3000, currency: "PHP", rental_period: "monthly", property_type: "bedspace", status: "published", is_available: true }], error: null });
+
+      const first = await GET();
+      expect(first.status).toBe(200);
+      expect((await first.json()).rentals.map((r: { id: string }) => r.id)).toEqual([id]);
+
+      const lookup = await GET(new Request(`http://localhost/api/rentals?id=${id}`));
+      expect(lookup.status).toBe(200);
+      expect((await lookup.json()).rentals.map((r: { id: string }) => r.id)).toEqual([id]);
+      expect(query.limit).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledTimes(1);
     });
 
     it("returns 429 with Retry-After when publicRentalsLimiter is exceeded", async () => {

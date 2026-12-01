@@ -22,7 +22,9 @@ export async function POST(request: Request, context: Context) {
     const { threadId } = await context.params;
     if (!uuidPattern.test(threadId)) return badThread();
 
-    const { operationId, agree, unitId, expectedVersion } = await readJson(request);
+    const parsed = await readJson(request);
+    if (parsed instanceof Response) return parsed;
+    const { operationId, agree, unitId, expectedVersion } = parsed;
     if (typeof operationId !== "string" || !uuidPattern.test(operationId)) {
       return reply({ error: "Invalid request id." }, 400);
     }

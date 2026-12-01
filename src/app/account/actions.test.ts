@@ -47,8 +47,20 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { revalidatePath } from "next/cache";
-import { accountPasswordLimiter } from "@/server/api-limiters";
+import { accountAvatarLimiter, accountPasswordLimiter } from "@/server/api-limiters";
 import { removeAccountAvatar, updateAccountAvatar, updateAccountPassword, updateAccountProfile } from "./actions";
+
+const verificationAndSupportDeskPaths = [
+  "/verification/dashboard",
+  "/verification/queue",
+  "/verification/map",
+  "/support-desk/dashboard",
+  "/support-desk/tickets",
+] as const;
+
+function expectVerificationAndSupportDeskPathsRevalidated() {
+  for (const path of verificationAndSupportDeskPaths) expect(revalidatePath).toHaveBeenCalledWith(path);
+}
 
 describe("account password safety gate", () => {
   beforeEach(() => {
@@ -214,8 +226,27 @@ describe("account Philippine mobile number", () => {
   });
 });
 
+describe("account profile cache revalidation", () => {
+  beforeEach(() => {
+    fixture.profile = { full_name: "Test User", phone_number: null, avatar_url: null };
+    fixture.update.mockClear();
+    vi.mocked(revalidatePath).mockClear();
+  });
+
+  it("revalidates verification and support-desk routes after profile updates", async () => {
+    const data = form("");
+    data.set("fullName", "Updated User");
+
+    const result = await updateAccountProfile(data);
+
+    expect(result.success).toBe(true);
+    expectVerificationAndSupportDeskPathsRevalidated();
+  });
+});
+
 describe("account avatar actions", () => {
   beforeEach(() => {
+    accountAvatarLimiter.reset();
     fixture.profile = { full_name: "Test User", phone_number: null, avatar_url: "user-1/old.png" };
     fixture.upload.mockClear();
     fixture.remove.mockClear();
@@ -223,7 +254,7 @@ describe("account avatar actions", () => {
     vi.mocked(revalidatePath).mockClear();
   });
 
-  it("updates avatar and revalidates account, home, landlord, and all admin routes", async () => {
+  it("updates avatar and revalidates account, home, landlord, admin, verification, and support-desk routes", async () => {
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "avatar.png", { type: "image/png" });
     const data = new FormData();
     data.set("avatar", file);
@@ -236,6 +267,22 @@ describe("account avatar actions", () => {
     for (const path of ["/landlord/dashboard", "/landlord/properties", "/landlord/messages", "/admin/dashboard", "/admin/reviews", "/admin/accounts", "/admin/reports", "/admin/audit"]) {
       expect(revalidatePath).toHaveBeenCalledWith(path);
     }
+    expectVerificationAndSupportDeskPathsRevalidated();
+  });
+
+  it("blocks avatar uploads after exceeding the account rate limit", async () => {
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "avatar.png", { type: "image/png" });
+    const data = new FormData();
+    data.set("avatar", file);
+
+    for (let i = 0; i < 10; i++) {
+      expect((await updateAccountAvatar(data)).success).toBe(true);
+    }
+
+    const blocked = await updateAccountAvatar(data);
+
+    expect(blocked).toMatchObject({ success: false, message: expect.stringMatching(/^Too many photo upload attempts\. Try again in \d+ minute\(s\)\.$/) });
+    expect(fixture.upload).toHaveBeenCalledTimes(10);
   });
 
   it("rejects disguised non-image avatar bytes", async () => {
@@ -248,7 +295,7 @@ describe("account avatar actions", () => {
     expect(fixture.upload).not.toHaveBeenCalled();
   });
 
-  it("removes avatar and revalidates account, home, landlord, and all admin routes", async () => {
+  it("removes avatar and revalidates account, home, landlord, admin, verification, and support-desk routes", async () => {
     const result = await removeAccountAvatar();
     expect(result.success).toBe(true);
     expect(result.avatarUrl).toBeNull();
@@ -257,6 +304,7 @@ describe("account avatar actions", () => {
     for (const path of ["/landlord/dashboard", "/landlord/properties", "/landlord/messages", "/admin/dashboard", "/admin/reviews", "/admin/accounts", "/admin/reports", "/admin/audit"]) {
       expect(revalidatePath).toHaveBeenCalledWith(path);
     }
+    expectVerificationAndSupportDeskPathsRevalidated();
   });
 
   it("still succeeds when deleting the old avatar from storage throws", async () => {

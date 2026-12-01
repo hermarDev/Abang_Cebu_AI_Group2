@@ -194,6 +194,11 @@ describe("POST /api/messages/threads", () => {
     expect((await post(body)).status).toBe(400);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
+  it("413 when the JSON request body exceeds 64 KB", async () => {
+    const r = await post({ ...valid, body: "x".repeat(64 * 1024) });
+    expect(r.status).toBe(413);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it("201 with trimmed body, 200 when replayed", async () => {
     mocks.rpc.mockResolvedValue({ data: { conversationId: "c", messageId: "m", createdAt: "t" }, error: null });
     const r = await post(valid);

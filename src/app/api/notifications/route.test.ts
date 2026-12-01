@@ -82,6 +82,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const uid = "user-123";
+const notificationId = "12345678-1234-4234-8234-123456789abc";
 const headers = (expected?: string): Record<string, string> => ({
   "content-type": "application/json",
   ...(expected !== undefined ? { "x-expected-user-id": expected } : {}),
@@ -97,7 +98,7 @@ beforeEach(() => {
   mocks.selectNotifications.mockResolvedValue({
     data: [
       {
-        id: "n-1",
+        id: notificationId,
         recipient_id: uid,
         type: "message",
         title: "New message",
@@ -112,7 +113,7 @@ beforeEach(() => {
   });
   mocks.countUnread.mockResolvedValue({ count: 1, error: null });
   mocks.updateNotification.mockResolvedValue({
-    data: { id: "n-1", is_read: true },
+    data: { id: notificationId, is_read: true },
     error: null,
   });
 });
@@ -164,10 +165,21 @@ describe("Notifications API Route", () => {
       const res = await PATCH(new Request("http://localhost/api/notifications", {
         method: "PATCH",
         headers: headers(uid),
-        body: JSON.stringify({ action: "mark_read", id: "n-1" }),
+        body: JSON.stringify({ action: "mark_read", id: notificationId }),
       }));
       expect(res?.status).toBe(200);
       expect(mocks.updateNotification).toHaveBeenCalled();
+    });
+
+    it("returns 400 for a non-UUID notification ID", async () => {
+      const res = await PATCH(new Request("http://localhost/api/notifications", {
+        method: "PATCH",
+        headers: headers(uid),
+        body: JSON.stringify({ action: "mark_read", id: "not-a-uuid" }),
+      }));
+      expect(res?.status).toBe(400);
+      expect(await res!.json()).toEqual({ error: "Invalid notification ID." });
+      expect(mocks.updateNotification).not.toHaveBeenCalled();
     });
 
     it("marks all notifications as read", async () => {
@@ -204,23 +216,33 @@ describe("Notifications API Route", () => {
   describe("DELETE /api/notifications", () => {
     it("returns 401 when user is signed out", async () => {
       mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
-      const res = await DELETE(new Request("http://localhost/api/notifications?id=n-1", {
+      const res = await DELETE(new Request(`http://localhost/api/notifications?id=${notificationId}`, {
         method: "DELETE",
       }));
       expect(res?.status).toBe(401);
     });
 
     it("deletes a single notification by id", async () => {
-      const res = await DELETE(new Request("http://localhost/api/notifications?id=n-1", {
+      const res = await DELETE(new Request(`http://localhost/api/notifications?id=${notificationId}`, {
         method: "DELETE",
         headers: headers(uid),
       }));
       expect(res?.status).toBe(200);
       const json = await res!.json() as { success: boolean; deleted: string };
       expect(json.success).toBe(true);
-      expect(json.deleted).toBe("n-1");
-      expect(mocks.deleteNotification).toHaveBeenCalledWith("id", "n-1");
+      expect(json.deleted).toBe(notificationId);
+      expect(mocks.deleteNotification).toHaveBeenCalledWith("id", notificationId);
       expect(mocks.deleteNotification).toHaveBeenCalledWith("recipient_id", uid);
+    });
+
+    it("returns 400 for a non-UUID notification ID", async () => {
+      const res = await DELETE(new Request("http://localhost/api/notifications?id=not-a-uuid", {
+        method: "DELETE",
+        headers: headers(uid),
+      }));
+      expect(res?.status).toBe(400);
+      expect(await res!.json()).toEqual({ error: "Invalid notification ID." });
+      expect(mocks.deleteNotification).not.toHaveBeenCalled();
     });
 
     it("clears read notifications when scope=read", async () => {
@@ -257,7 +279,7 @@ describe("Notifications API Route", () => {
     });
 
     it("returns 409 when x-expected-user-id is missing on DELETE", async () => {
-      const res = await DELETE(new Request("http://localhost/api/notifications?id=n-1", {
+      const res = await DELETE(new Request(`http://localhost/api/notifications?id=${notificationId}`, {
         method: "DELETE",
         headers: headers(),
       }));
@@ -273,7 +295,7 @@ describe("Notifications API Route", () => {
         }));
         expect(res?.status).toBe(200);
       }
-      const limited = await DELETE(new Request("http://localhost/api/notifications?id=n-1", {
+      const limited = await DELETE(new Request(`http://localhost/api/notifications?id=${notificationId}`, {
         method: "DELETE",
         headers: headers(uid),
       }));

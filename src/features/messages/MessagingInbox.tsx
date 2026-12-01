@@ -16,11 +16,9 @@ import {
   CornerUpLeft,
   Flag,
   Home,
-  Image as ImageIcon,
   MessageSquare,
   MoreVertical,
   Plus,
-  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -30,7 +28,6 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
-import * as Dialog from "@radix-ui/react-dialog";
 import {
   Bubble,
   BubbleAttachments,
@@ -54,6 +51,8 @@ import {
   isSameDay,
   shouldShowMarker,
 } from "./MessagingMessageItem";
+import { MessagePhotoLightbox, StagedAttachmentsTray, type StagedAttachment } from "./MessageAttachmentPreviews";
+import { RentalAgreementControls } from "./RentalAgreementControls";
 import { PropertyDetailsSheetLazy } from "@/features/rentals/PropertyDetailsSheetLazy";
 import { notify } from "@/components/ui/AppToaster";
 import { submitInquiry } from "./ListingInquiryModal";
@@ -115,15 +114,6 @@ type OutboxItem = {
   attachments?: RentalMessageAttachment[];
   status: "sending" | "failed";
   createdAt: string;
-};
-type StagedAttachment = {
-  id: string;
-  file: File;
-  previewUrl: string;
-  status: "uploading" | "ready" | "error";
-  storagePath?: string;
-  mimeType?: string;
-  errorMessage?: string;
 };
 type ReportTarget = { targetType: "conversation" | "message"; messageId?: string };
 const POLL_MS = 10_000;
@@ -1334,120 +1324,14 @@ function MessagingInboxInner({
                 </div>
               </div>
 
-              {/* In-Chat Dual-Button Mutual Rental Agreement Bar */}
-              {(() => {
-                const currentAgreement = thread.agreement;
-                const availableUnits = thread.availableUnits ?? [];
-                const activeAvailableUnits = availableUnits.filter((u) => u.isAvailable);
-                const activeUnitId = selectedUnitId ?? currentAgreement?.unitId ?? activeAvailableUnits[0]?.id ?? null;
-                const selectedUnitName =
-                  availableUnits.find((u) => u.id === activeUnitId)?.unitNumber ??
-                  currentAgreement?.unitNumber ??
-                  (activeAvailableUnits[0]?.unitNumber ?? "Room 1");
-                const isBothAgreed = Boolean(currentAgreement?.bothAgreed || currentAgreement?.status === "agreed");
-                const hasViewerAgreed =
-                  userRole === "renter"
-                    ? Boolean(currentAgreement?.renterAgreed || currentAgreement?.status === "renter_agreed")
-                    : Boolean(currentAgreement?.landlordAgreed || currentAgreement?.status === "landlord_agreed");
-
-                if (isBothAgreed) {
-                  return (
-                    <div
-                      role="status"
-                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[0.65rem] font-bold text-white">
-                          ✓
-                        </span>
-                        <span className="font-semibold text-xs sm:text-sm truncate">
-                          Rental Agreed · {selectedUnitName} is now rented to {currentAgreement?.renterName || thread.counterpart.fullName || "Renter"}
-                        </span>
-                      </div>
-                      <Badge variant="default" className="bg-emerald-600 text-white text-[0.68rem] shrink-0">
-                        Agreed
-                      </Badge>
-                    </div>
-                  );
-                }
-
-                const activeAgreementVersion = thread.agreementVersion ?? currentAgreement?.version ?? null;
-                return (
-                  <div className="rounded-xl border border-border bg-muted/30 p-2.5 text-xs">
-                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-foreground">Rental Agreement</span>
-                        {activeAvailableUnits.length > 0 ? (
-                          <select
-                            value={activeUnitId ?? ""}
-                            onChange={(e) => setSelectedUnitId(e.target.value)}
-                            aria-label="Select rental unit"
-                            className="rounded-lg border border-border bg-background px-2 py-1 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            {activeAvailableUnits.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.unitNumber} {u.monthlyRent ? `(₱${u.monthlyRent.toLocaleString("en-PH")}/mo)` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="font-medium text-muted-foreground">{selectedUnitName}</span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[0.68rem] ${
-                            currentAgreement?.renterAgreed || currentAgreement?.status === "renter_agreed"
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
-                              : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                          }`}
-                        >
-                          Renter: {currentAgreement?.renterAgreed || currentAgreement?.status === "renter_agreed" ? "Agreed" : "Pending"}
-                        </span>
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[0.68rem] ${
-                            currentAgreement?.landlordAgreed || currentAgreement?.status === "landlord_agreed"
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
-                              : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                          }`}
-                        >
-                          Landlord: {currentAgreement?.landlordAgreed || currentAgreement?.status === "landlord_agreed" ? "Agreed" : "Pending"}
-                        </span>
-                      </div>
-
-                      <div>
-                        {hasViewerAgreed ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={agreementLoading}
-                            onClick={() => void handleAgreementConsent(thread.id, false, activeUnitId, activeAgreementVersion)}
-                            className="min-h-11 w-full sm:w-auto px-3.5 text-xs font-semibold"
-                          >
-                            {agreementLoading ? "Updating…" : "Withdraw Agreement"}
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={agreementLoading}
-                            onClick={() => void handleAgreementConsent(thread.id, true, activeUnitId, activeAgreementVersion)}
-                            className="min-h-11 w-full sm:w-auto bg-action px-3.5 text-xs font-semibold text-action-foreground hover:bg-action-hover"
-                          >
-                            {agreementLoading
-                              ? "Submitting…"
-                              : userRole === "renter"
-                              ? `I Agree to Rent ${selectedUnitName}`
-                              : `I Agree to Rent ${selectedUnitName} to this Renter`}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
+              <RentalAgreementControls
+                thread={thread}
+                userRole={userRole}
+                selectedUnitId={selectedUnitId}
+                onSelectedUnitIdChange={setSelectedUnitId}
+                agreementLoading={agreementLoading}
+                onConsent={handleAgreementConsent}
+              />
             </header>
 
             <div className="relative flex-1 min-h-0 flex flex-col">
@@ -1617,61 +1501,11 @@ function MessagingInboxInner({
                 </div>
               )}
 
-              {/* Staged Attachments Tray */}
-              {stagedAttachments.length > 0 && (
-                <div className="flex gap-2 overflow-x-auto py-1 scrollbar-thin">
-                  {stagedAttachments.map((att) => (
-                    <div
-                      key={att.id}
-                      className="relative flex items-center gap-2 rounded-xl border border-border bg-card p-1.5 pr-2 shadow-2xs shrink-0 max-w-48 text-xs"
-                    >
-                      <div className="relative size-10 shrink-0 overflow-hidden rounded-lg bg-muted">
-                        {att.previewUrl ? (
-                          <Image src={att.previewUrl} alt="" fill unoptimized className="object-cover" />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-muted-foreground">
-                            <ImageIcon size={16} aria-hidden="true" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="m-0 font-medium truncate">{att.file.name}</p>
-                        <span className="text-[0.68rem] text-muted-foreground">
-                          {att.status === "uploading" ? (
-                            <span className="text-action font-semibold">Uploading…</span>
-                          ) : att.status === "error" ? (
-                            <span className="text-destructive font-semibold">Failed</span>
-                          ) : (
-                            (att.file.size / (1024 * 1024)).toFixed(1) + " MB"
-                          )}
-                        </span>
-                      </div>
-                      {att.status === "error" ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Retry upload"
-                          onClick={() => void retryUpload(att)}
-                          className="size-6 min-h-6 p-0 text-action hover:text-action-hover"
-                        >
-                          <RefreshCw size={13} aria-hidden="true" />
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Remove ${att.file.name}`}
-                        onClick={() => removeAttachment(att.id)}
-                        className="size-6 min-h-6 p-0 text-muted-foreground hover:text-foreground"
-                      >
-                        <X size={13} aria-hidden="true" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <StagedAttachmentsTray
+                attachments={stagedAttachments}
+                onRetry={retryUpload}
+                onRemove={removeAttachment}
+              />
 
               <div className="flex items-end gap-2">
                 <Button
@@ -1778,45 +1612,10 @@ function MessagingInboxInner({
               onClose={() => setPropertySheetOpen(false)}
               thread={thread}
             />
-            {/* Lightbox: only photo, dark backdrop, Radix Dialog focus trapping & restoration */}
-            <Dialog.Root open={Boolean(lightboxUrl)} onOpenChange={(open) => !open && setLightboxUrl(null)}>
-              <Dialog.Portal>
-                <Dialog.Overlay className="fixed inset-0 z-50 bg-black/90 backdrop-blur-xs transition-opacity" />
-                <Dialog.Content
-                  aria-describedby={undefined}
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 outline-none select-none"
-                  onClick={() => setLightboxUrl(null)}
-                >
-                  <Dialog.Title className="sr-only">Photo preview</Dialog.Title>
-                  <Dialog.Close asChild>
-                    <button
-                      type="button"
-                      aria-label="Close photo preview"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setLightboxUrl(null);
-                      }}
-                      className="absolute right-4 top-4 z-50 flex size-10 min-h-10 min-w-10 items-center justify-center rounded-full bg-black/60 text-white/80 hover:bg-black/90 hover:text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
-                    >
-                      <X size={20} aria-hidden="true" />
-                    </button>
-                  </Dialog.Close>
-                  {lightboxUrl && (
-                    <div
-                      className="relative max-h-[90dvh] max-w-[90dvw] w-auto h-auto flex items-center justify-center"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={lightboxUrl}
-                        alt="Photo preview"
-                        className="max-h-[90dvh] max-w-[90dvw] object-contain rounded-lg shadow-2xl select-none"
-                      />
-                    </div>
-                  )}
-                </Dialog.Content>
-              </Dialog.Portal>
-            </Dialog.Root>
+            <MessagePhotoLightbox
+              url={lightboxUrl}
+              onClose={() => setLightboxUrl(null)}
+            />
           </>
         )}
       </section>

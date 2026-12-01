@@ -13,7 +13,9 @@ export async function POST(request: Request) {
     const limit = limited(reportLimiter, request, session.user.id);
     if (limit) return limit;
 
-    const { operationId, targetType, conversationId, messageId, listingId, category, details, blockUser, blockCounterpart } = await readJson(request);
+    const parsed = await readJson(request);
+    if (parsed instanceof Response) return parsed;
+    const { operationId, targetType, conversationId, messageId, listingId, category, details, blockUser, blockCounterpart } = parsed;
     const trimmed = typeof details === "string" ? details.trim() : "";
     if (typeof operationId !== "string" || !uuidPattern.test(operationId)
       || typeof targetType !== "string" || !TARGETS.includes(targetType)

@@ -1,11 +1,10 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PLACE_BOUNDS } from "@/lib/search/places";
+import { placesReverseLimiter } from "@/server/api-limiters";
 import { reverseGeocode } from "@/server/places/reverse-places";
-import { createRateLimiter } from "@/server/rate-limit";
 
 const headers = { "Cache-Control": "no-store" };
-const placesLimiter = createRateLimiter({ windowMs: 60_000, maxPerIp: 60, maxPerActor: 60 });
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -30,7 +29,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "Landlord account required." }, { status: 403, headers });
   }
 
-  if (!placesLimiter.check(request, user.id)) {
+  if (!placesReverseLimiter.check(request, user.id)) {
     return Response.json({ error: "Too many location requests. Please wait a moment." }, { status: 429, headers });
   }
 

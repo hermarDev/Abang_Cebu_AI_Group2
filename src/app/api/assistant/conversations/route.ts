@@ -1,11 +1,10 @@
 import { assistantConversationsLimiter } from "@/server/api-limiters";
 import { getAssistantAccess } from "@/server/assistant-access";
 import { readBoundedJson } from "@/server/bounded-body";
+import { jsonError, noStoreHeaders, uuidPattern } from "@/server/role-access";
 import type { Json } from "@/types/database";
 
 type ConversationMessage = { role: "user" | "assistant"; content: string };
-const responseHeaders = { "Cache-Control": "no-store" };
-const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const maxMessages = 120;
 const maxUserMessageLength = 2_000;
 const maxAssistantMessageLength = 8_000;
@@ -15,9 +14,9 @@ async function getAuthenticatedClient(request: Request) {
   const access = await getAssistantAccess(true);
   if ("response" in access && access.response) return { response: access.response } as const;
   const user = access.user;
-  if (!user) return { response: Response.json({ error: "Sign in with a renter account to access chat history." }, { status: 401, headers: responseHeaders }) } as const;
+  if (!user) return { response: jsonError("Sign in with a renter account to access chat history.", 401) } as const;
   const expectedOwner = request.headers.get("X-Assistant-Owner");
-  if (expectedOwner !== user.id) return { response: Response.json({ error: "Your account changed. Reload before accessing chats." }, { status: 409, headers: responseHeaders }) } as const;
+  if (expectedOwner !== user.id) return { response: jsonError("Your account changed. Reload before accessing chats.", 409) } as const;
   return { supabase: access.supabase, user };
 }
 
@@ -67,7 +66,7 @@ function checkRateLimit(request: Request, userId: string): Response | null {
   if (limit.allowed) return null;
   return Response.json(
     { error: "Too many conversation requests. Please wait a moment and try again." },
-    { status: 429, headers: { ...responseHeaders, "Retry-After": String(limit.retryAfterSeconds) } },
+    { status: 429, headers: { ...noStoreHeaders, "Retry-After": String(limit.retryAfterSeconds) } },
   );
 }
 
@@ -80,9 +79,9 @@ async function readJsonOrReply(
   const parsed = await readBoundedJson(request, maxBytes);
   if (!parsed.ok) {
     return {
-      response: Response.json(
-        { error: parsed.reason === "too_large" ? tooLargeError : invalidError },
-        { status: parsed.reason === "too_large" ? 413 : 400, headers: responseHeaders },
+      response: jsonError(
+        parsed.reason === "too_large" ? tooLargeError : invalidError,
+        parsed.reason === "too_large" ? 413 : 400,
       ),
     };
   }
@@ -98,15 +97,15 @@ export async function GET(request: Request) {
 
   const id = new URL(request.url).searchParams.get("id");
   if (id) {
-    if (!idPattern.test(id)) return Response.json({ error: "This chat could not be found." }, { status: 400, headers: responseHeaders });
+    if (!uuidPattern.test(id)) return jsonError("This chat could not be found.", 400);
     const { data, error } = await authenticated.supabase.from("assistant_conversations")
       .select("id,title,messages,created_at,updated_at")
       .eq("id", id)
       .eq("user_id", authenticated.user.id)
       .maybeSingle();
-    if (error) return Response.json({ error: "Chat history is unavailable right now." }, { status: 503, headers: responseHeaders });
-    if (!data) return Response.json({ error: "This chat could not be found." }, { status: 404, headers: responseHeaders });
-    return Response.json({ conversation: serializeConversation(data) }, { headers: responseHeaders });
+    if (error) return jsonError("Chat history is unavailable right now.", 503);
+    if (!data) return jsonError("This chat could not be found.", 404);
+    return Response.json({ conversation: serializeConversation(data) }, { headers: noStoreHeaders });
   }
 
   const { data, error } = await authenticated.supabase.from("assistant_conversations")
@@ -114,13 +113,13 @@ export async function GET(request: Request) {
     .eq("user_id", authenticated.user.id)
     .order("updated_at", { ascending: false })
     .limit(30);
-  if (error) return Response.json({ error: "Chat history is unavailable right now." }, { status: 503, headers: responseHeaders });
+  if (error) return jsonError("Chat history is unavailable right now.", 503);
 
   const conversations = (data ?? []).map((row) => {
     const saved = serializeConversation(row);
     return { id: saved.id, title: saved.title, preview: saved.preview, createdAt: saved.createdAt, updatedAt: saved.updatedAt };
   });
-  return Response.json({ conversations }, { headers: responseHeaders });
+  return Response.json({ conversations }, { headers: noStoreHeaders });
 }
 
 export async function POST(request: Request) {
@@ -134,17 +133,17 @@ export async function POST(request: Request) {
   if ("response" in parsed) return parsed.response;
   const body = parsed.data;
   const messages = body && typeof body === "object" ? parseMessages((body as { messages?: unknown }).messages) : null;
-  if (!messages) return Response.json({ error: "This conversation is invalid or too long to save." }, { status: 400, headers: responseHeaders });
+  if (!messages) return jsonError("This conversation is invalid or too long to save.", 400);
 
   const { data, error } = await authenticated.supabase.from("assistant_conversations")
     .insert({ title: conversationTitle(messages), messages: messages as unknown as Json })
     .select("id,title,messages,created_at,updated_at")
     .single();
   if (error?.code === "54000") {
-    return Response.json({ error: "You have reached the 50-conversation limit. Delete an old chat to save a new one." }, { status: 409, headers: responseHeaders });
+    return jsonError("You have reached the 50-conversation limit. Delete an old chat to save a new one.", 409);
   }
-  if (error || !data) return Response.json({ error: "Chat history could not be saved." }, { status: 503, headers: responseHeaders });
-  return Response.json({ conversation: serializeConversation(data) }, { status: 201, headers: responseHeaders });
+  if (error || !data) return jsonError("Chat history could not be saved.", 503);
+  return Response.json({ conversation: serializeConversation(data) }, { status: 201, headers: noStoreHeaders });
 }
 
 export async function PATCH(request: Request) {
@@ -159,8 +158,8 @@ export async function PATCH(request: Request) {
   const body = parsed.data;
   const id = body && typeof body === "object" ? (body as { id?: unknown }).id : undefined;
   const messages = body && typeof body === "object" ? parseMessages((body as { messages?: unknown }).messages) : null;
-  if (typeof id !== "string" || !idPattern.test(id) || !messages) {
-    return Response.json({ error: "This conversation is invalid or too long to save." }, { status: 400, headers: responseHeaders });
+  if (typeof id !== "string" || !uuidPattern.test(id) || !messages) {
+    return jsonError("This conversation is invalid or too long to save.", 400);
   }
 
   const { data, error } = await authenticated.supabase.from("assistant_conversations")
@@ -169,9 +168,9 @@ export async function PATCH(request: Request) {
     .eq("user_id", authenticated.user.id)
     .select("id,title,messages,created_at,updated_at")
     .maybeSingle();
-  if (error) return Response.json({ error: "Chat history could not be updated." }, { status: 503, headers: responseHeaders });
-  if (!data) return Response.json({ error: "This chat could not be found." }, { status: 404, headers: responseHeaders });
-  return Response.json({ conversation: serializeConversation(data) }, { headers: responseHeaders });
+  if (error) return jsonError("Chat history could not be updated.", 503);
+  if (!data) return jsonError("This chat could not be found.", 404);
+  return Response.json({ conversation: serializeConversation(data) }, { headers: noStoreHeaders });
 }
 
 export async function DELETE(request: Request) {
@@ -185,7 +184,7 @@ export async function DELETE(request: Request) {
   if ("response" in parsed) return parsed.response;
   const body = parsed.data;
   const id = body && typeof body === "object" ? (body as { id?: unknown }).id : undefined;
-  if (typeof id !== "string" || !idPattern.test(id)) return Response.json({ error: "Choose a valid chat to delete." }, { status: 400, headers: responseHeaders });
+  if (typeof id !== "string" || !uuidPattern.test(id)) return jsonError("Choose a valid chat to delete.", 400);
 
   const { data, error } = await authenticated.supabase.from("assistant_conversations")
     .delete()
@@ -193,7 +192,7 @@ export async function DELETE(request: Request) {
     .eq("user_id", authenticated.user.id)
     .select("id")
     .maybeSingle();
-  if (error) return Response.json({ error: "This chat could not be deleted." }, { status: 503, headers: responseHeaders });
-  if (!data) return Response.json({ error: "This chat could not be found." }, { status: 404, headers: responseHeaders });
-  return Response.json({ success: true }, { headers: responseHeaders });
+  if (error) return jsonError("This chat could not be deleted.", 503);
+  if (!data) return jsonError("This chat could not be found.", 404);
+  return Response.json({ success: true }, { headers: noStoreHeaders });
 }
