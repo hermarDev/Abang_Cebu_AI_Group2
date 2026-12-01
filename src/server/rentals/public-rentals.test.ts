@@ -192,6 +192,40 @@ describe("loadPublicRentals", () => {
     expect(supabase.from).toHaveBeenCalledTimes(2);
   });
 
+  it("serves single rental lookups from a warm complete inventory cache", async () => {
+    vi.stubEnv("VITEST", "");
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
+    const supabase = mockSupabase({ data: [publishedRow(id), publishedRow("bbbbbbbb-0000-4000-8000-000000000001")], error: null }, { data: [], error: null });
+
+    await loadPublicRentals(supabase, null, { signPhotos: false });
+    const lookup = await loadPublicRentals(supabase, id, { signPhotos: false });
+
+    expect(lookup.status).toBe("ok");
+    if (lookup.status !== "ok") return;
+    expect(lookup.rentals.map(({ id: rentalId }) => rentalId)).toEqual([id]);
+    expect(supabase.from).toHaveBeenCalledTimes(1);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares submitted loading and mapping between public inventory and submitted rentals", async () => {
+    vi.stubEnv("VITEST", "");
+    const submitted = deferred<{ data: unknown[]; error: null }>();
+    const supabase = mockSupabase({ data: [], error: null }, submitted.promise);
+
+    const inventoryPromise = loadPublicRentals(supabase, null, { signPhotos: false });
+    const submittedPromise = loadPublicSubmittedRentals(supabase, false);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+
+    submitted.resolve({ data: [submittedRow("submitted-1")], error: null });
+    const [inventory, submittedRentals] = await Promise.all([inventoryPromise, submittedPromise]);
+
+    expect(inventory.status).toBe("ok");
+    if (inventory.status !== "ok") return;
+    expect(inventory.rentals.map(({ id }) => id)).toEqual(["submitted-1"]);
+    expect(submittedRentals.map(({ id }) => id)).toEqual(["submitted-1"]);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it("does not let pre-invalidation loads repopulate or remove newer public inventory loads", async () => {
     vi.stubEnv("VITEST", "");
     const oldListings = deferred<{ data: unknown[]; error: null }>();
