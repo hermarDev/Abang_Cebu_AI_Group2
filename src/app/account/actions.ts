@@ -10,7 +10,7 @@ import { invalidateProfileCache } from "@/lib/supabase/profile";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createBoundedFetch } from "@/lib/supabase/fetch-timeout";
 import { inspectDraftMedia } from "@/app/api/property-drafts/media-validation";
-import { accountPasswordLimiter } from "@/server/api-limiters";
+import { accountAvatarLimiter, accountPasswordLimiter } from "@/server/api-limiters";
 import { validatePasswordStrength } from "@/types/auth";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -20,7 +20,7 @@ const AVATAR_TYPES = {
   "image/webp": "webp",
 } as const;
 
-const AVATAR_REVALIDATE_PATHS = ["/account", "/", "/landlord/dashboard", "/landlord/properties", "/landlord/messages", "/admin/dashboard", "/admin/reviews", "/admin/accounts", "/admin/reports", "/admin/audit"] as const;
+const AVATAR_REVALIDATE_PATHS = ["/account", "/", "/landlord/dashboard", "/landlord/properties", "/landlord/messages", "/admin/dashboard", "/admin/reviews", "/admin/accounts", "/admin/reports", "/admin/audit", "/verification/dashboard", "/verification/queue", "/verification/map", "/support-desk/dashboard", "/support-desk/tickets"] as const;
 
 function revalidateAccountSurfaces() {
   for (const path of AVATAR_REVALIDATE_PATHS) revalidatePath(path);
@@ -91,6 +91,15 @@ export async function updateAccountAvatar(formData: FormData): Promise<AvatarAct
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return { success: false, message: "Your session expired. Please sign in again." };
 
+  const actionRequest = await createActionRequest();
+  const { allowed, retryAfterSeconds } = accountAvatarLimiter.checkDetailed(actionRequest, user.id);
+  if (!allowed) {
+    return {
+      success: false,
+      message: `Too many photo upload attempts. Try again in ${Math.max(1, Math.ceil(retryAfterSeconds / 60))} minute(s).`,
+    };
+  }
+
   const { data: profile, error: profileReadError } = await supabase.from("profiles").select("avatar_url").eq("id", user.id).maybeSingle();
   if (profileReadError || !profile) return { success: false, message: "We couldn’t load your profile. Please try again." };
 
@@ -146,7 +155,7 @@ export async function removeAccountAvatar(): Promise<AvatarActionResult> {
   return { success: true, message: "Your profile photo was removed.", avatarUrl: null };
 }
 
-async function createPasswordActionRequest(): Promise<Request> {
+async function createActionRequest(): Promise<Request> {
   try {
     const incomingHeaders = await headers();
     const forwardedHeaders = new Headers();
@@ -176,7 +185,7 @@ export async function updateAccountPassword(formData: FormData): Promise<Account
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, message: "Your session expired. Please sign in again." };
 
-    const actionRequest = await createPasswordActionRequest();
+    const actionRequest = await createActionRequest();
     const { allowed, retryAfterSeconds } = accountPasswordLimiter.checkDetailed(actionRequest, user.id);
     if (!allowed) {
       return {

@@ -89,3 +89,9 @@ export const accountPasswordLimiter = createRateLimiter({
   maxPerIp: 10,
   maxPerActor: 5,
 });
+
+export const accountAvatarLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxPerIp: 15,
+  maxPerActor: 10,
+});
