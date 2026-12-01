@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { Check, ChevronLeft, ChevronRight, FileText, ImagePlus, MapPin, Upload } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, FileText, MapPin } from "lucide-react";
 import MapSearch from "@/components/map/MapSearch";
 import MapCanvasLoader from "@/components/map/MapCanvasLoader";
 import { useFinderTheme } from "@/features/map/useFinderTheme";
 import { notify } from "@/components/ui/AppToaster";
 import { PLACE_BOUNDS, type PlaceResult } from "@/lib/search/places";
 import { createDraftPayload, restoreDraftValues, restoredMediaName } from "./draft-payload";
+import { PermitUploadSection, PropertyPhotosSection } from "./PropertyMediaSections";
 import { BrowserDraftIntentRepository } from "./draft-retry-store";
 import { executeDraftSave, type DraftSaveFile, type DraftSaveIntent } from "./draft-save-client";
 
@@ -18,8 +19,6 @@ import {
   STEP_HEADING_IDS,
   allUnitTypes,
   amenities,
-  fileSize,
-  getCityGuidance,
   getRentOutlierWarning,
   propertyTypes,
   sameFiles,
@@ -329,6 +328,72 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
     } catch {
       if (request === locationRequest.current) setNotice({ success: false, text: "Address lookup is unavailable. The pin was kept; enter the address manually." });
     }
+  }
+
+  function addPhotos(next: File[]) {
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const hasInvalidType = next.some((file) => file.type && !allowedTypes.has(file.type));
+    const hasInvalidSize = next.some((file) => file.size === 0 || file.size > 10 * 1024 * 1024);
+    const all = [...photos, ...next];
+    if (!next.length || all.length > 6 || hasInvalidType || hasInvalidSize) {
+      setNotice({ success: false, text: "Choose up to 6 photos, each no larger than 10 MB. Your previous selection was kept." });
+      return;
+    }
+    fileEdits.current++;
+    setPhotos(all);
+    setDirty(true);
+    setNotice(null);
+  }
+
+  function removePhoto(index: number) {
+    fileEdits.current++;
+    setDirty(true);
+    setPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index));
+  }
+
+  function changeDocumentCategory(fileName: string, category: string) {
+    setDocumentCategories((previous) => ({ ...previous, [fileName]: category }));
+    setDirty(true);
+  }
+
+  function replacePermitPhoto(file: File, index: number, replacement: File) {
+    if (replacement.size === 0 || replacement.size > 10 * 1024 * 1024 || !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(replacement.type)) {
+      setPermitError("Replacement file must be a JPG, PNG, WebP or PDF up to 10 MB.");
+      return;
+    }
+    fileEdits.current++;
+    setPermitPhotos((previous) => {
+      const copy = [...previous];
+      copy[index] = replacement;
+      return copy;
+    });
+    if (documentCategories[file.name]) {
+      setDocumentCategories((previous) => {
+        const next = { ...previous, [replacement.name]: previous[file.name] };
+        delete next[file.name];
+        return next;
+      });
+    }
+    setDirty(true);
+    setPermitError("");
+  }
+
+  function removePermitPhoto(index: number) {
+    fileEdits.current++;
+    setDirty(true);
+    setPermitError("");
+    setPermitPhotos((files) => files.filter((_, photoIndex) => photoIndex !== index));
+  }
+
+  function changePermitNotRequiredConfirmed(confirmed: boolean) {
+    if (preservedDraftValues.current) preservedDraftValues.current.emptyPermitConfirmation = false;
+    setPermitNotRequiredConfirmed(confirmed);
+    setNotice(null);
+  }
+
+  function changePermitExemptionReason(reason: string) {
+    setPermitExemptionReason(reason);
+    setDirty(true);
   }
 
   async function selectPermitPhotos(next: File[]) {
@@ -866,241 +931,36 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
           </label>
         </div>
       </section>
-      <section className={section} aria-labelledby="property-photos-heading">
-        <div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-action"><ImagePlus size={19} aria-hidden="true" /></span><div><h2 id="property-photos-heading" className="m-0 text-lg font-semibold">Property photos</h2><p className="mb-0 mt-1 text-sm text-muted-foreground">Optional: up to 6 JPG, PNG, or WebP photos, 10 MB each.</p></div></div>
-        <div className="grid gap-3">
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingPhotos(true);
-            }}
-            onDragEnter={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingPhotos(true);
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingPhotos(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingPhotos(false);
-              const dropped = Array.from(e.dataTransfer?.files ?? []);
-              const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-              const hasInvalidType = dropped.some((file) => file.type && !ALLOWED_TYPES.has(file.type));
-              const hasInvalidSize = dropped.some((file) => file.size === 0 || file.size > 10 * 1024 * 1024);
-              const all = [...photos, ...dropped];
-              if (!dropped.length || all.length > 6 || hasInvalidType || hasInvalidSize) {
-                setNotice({ success: false, text: "Choose up to 6 photos, each no larger than 10 MB. Your previous selection was kept." });
-                return;
-              }
-              fileEdits.current++;
-              setPhotos(all);
-              setDirty(true);
-              setNotice(null);
-            }}
-            className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition ${
-              isDraggingPhotos
-                ? "border-action bg-action/10 ring-2 ring-action/20"
-                : "border-border/80 bg-card/60 hover:border-action/60 hover:bg-muted/30"
-            }`}
-            aria-label="Drag and drop photo upload area"
-          >
-            <label className="flex cursor-pointer flex-col items-center gap-2">
-              <div className="grid size-12 place-items-center rounded-xl bg-action/10 text-action">
-                <Upload size={22} aria-hidden="true" />
-              </div>
-              <div className="space-y-0.5">
-                <p className="m-0 text-sm font-semibold text-foreground">
-                  <span className="text-action underline underline-offset-2">Click to browse</span> or drag and drop photos here
-                </p>
-                <p className="m-0 text-xs text-muted-foreground">JPG, PNG, or WebP up to 10 MB each (max 6 photos)</p>
-              </div>
-              <input
-                className="sr-only"
-                name="propertyPhotos"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                onChange={(event) => {
-                  const next = Array.from(event.target.files ?? []);
-                  event.target.value = "";
-                  const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-                  const hasInvalidType = next.some((file) => file.type && !ALLOWED_TYPES.has(file.type));
-                  const hasInvalidSize = next.some((file) => file.size === 0 || file.size > 10 * 1024 * 1024);
-                  const all = [...photos, ...next];
-                  if (!next.length || all.length > 6 || hasInvalidType || hasInvalidSize) {
-                    setNotice({ success: false, text: "Choose up to 6 photos, each no larger than 10 MB. Your previous selection was kept." });
-                    return;
-                  }
-                  fileEdits.current++;
-                  setPhotos(all);
-                  setDirty(true);
-                  setNotice(null);
-                }}
-              />
-            </label>
-          </div>
-          {photos.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6" aria-label="Selected property photos">
-              {photos.map((photo, index) => (
-                <div key={`${photo.name}-${index}`} className="group relative flex flex-col items-center overflow-hidden rounded-xl border border-border bg-card p-2">
-                  <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-muted">
-                    <PermitThumbnail file={photo} className="size-full object-cover" />
-                    {index === 0 && <span className="absolute left-1.5 top-1.5 rounded bg-action px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-action-foreground shadow-xs">Cover photo</span>}
-                  </div>
-                  <span className="mt-1.5 w-full truncate text-center text-xs text-muted-foreground">{photo.name}</span>
-                  <span className="text-[11px] text-muted-foreground">{fileSize(photo.size)}</span>
-                  <button
-                    type="button"
-                    className="mt-1.5 min-h-11 w-full rounded-lg border border-border/80 px-2 text-xs font-semibold text-destructive hover:bg-destructive/10"
-                    aria-label={`Remove ${photo.name}`}
-                    onClick={() => {
-                      fileEdits.current++;
-                      setDirty(true);
-                      setPhotos((current) => current.filter((_, i) => i !== index));
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+      <PropertyPhotosSection
+        sectionClassName={section}
+        photos={photos}
+        isDraggingPhotos={isDraggingPhotos}
+        onIsDraggingPhotosChange={setIsDraggingPhotos}
+        onAddPhotos={addPhotos}
+        onRemovePhoto={removePhoto}
+      />
     </div>
 
     <div className="grid gap-4" data-step-panel="3" hidden={step !== 3} style={step === 3 ? undefined : { display: "none" }}>
-      <section className={section} aria-labelledby="business-permit-heading">
-        <div className="flex items-start gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-action"><FileText size={19} aria-hidden="true" /></span>
-          <div>
-            <h2 id="business-permit-heading" tabIndex={-1} className="m-0 rounded-sm text-lg font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Business permit & certification</h2>
-            <p className="mb-0 mt-1 text-sm text-muted-foreground">Upload documents that verify your rental operation. Permit files stay private.</p>
-          </div>
-        </div>
-        <p className="m-0 text-xs text-muted-foreground">Accepted: Mayor’s Permit, Barangay Clearance, Fire Safety (FSIC), Sanitary Permit, or Tax Declaration / Deed (PDF, JPG, PNG, WebP up to 10 MB each, max 5 files).</p>
-        {(() => {
-          const guidance = getCityGuidance(city);
-          return (
-            <div className="rounded-xl border border-border bg-muted/30 p-3.5 text-xs text-muted-foreground">
-              <p className="m-0 font-semibold text-foreground">{guidance.cityName} verification guidance</p>
-              <p className="mb-0 mt-1 leading-relaxed">{guidance.text}</p>
-            </div>
-          );
-        })()}
-        <div
-          onDragOver={(e) => { e.preventDefault(); setIsDraggingPermits(true); }}
-          onDragEnter={(e) => { e.preventDefault(); setIsDraggingPermits(true); }}
-          onDragLeave={(e) => { e.preventDefault(); if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDraggingPermits(false); }}
-          onDrop={(e) => { e.preventDefault(); setIsDraggingPermits(false); void selectPermitPhotos(Array.from(e.dataTransfer?.files ?? [])); }}
-          className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition focus-within:ring-2 focus-within:ring-action/40 ${
-            isDraggingPermits ? "border-action bg-action/10 ring-2 ring-action/20" : "border-border/80 bg-card/60 hover:border-action/60 hover:bg-muted/30"
-          }`}
-          aria-label="Drag and drop permit upload area"
-        >
-          <label className="flex cursor-pointer flex-col items-center gap-2">
-            <div className="grid size-12 place-items-center rounded-xl bg-action/10 text-action"><Upload size={22} aria-hidden="true" /></div>
-            <div className="space-y-0.5">
-              <p className="m-0 text-sm font-semibold text-foreground"><span className="text-action underline underline-offset-2">Click to browse</span> or drag and drop permit files here</p>
-              <p className="m-0 text-xs text-muted-foreground">PDF, JPG, PNG, or WebP up to 10 MB each (max 5 files)</p>
-            </div>
-            <input className="sr-only" name="permitPhotos" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple aria-describedby={permitError ? "permit-upload-error" : undefined} onChange={(event) => { const input = event.currentTarget; const files = Array.from(input.files ?? []); input.value = ""; void selectPermitPhotos(files); }} />
-          </label>
-        </div>
-        {permitError && <p id="permit-upload-error" role="alert" className="m-0 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground">{permitError}</p>}
-        {permitPhotos.length > 0 && (
-          <ul className="m-0 grid min-w-0 list-none gap-2 p-0 sm:grid-cols-2" aria-label="Selected permit files">
-            {permitPhotos.map((file, index) => (
-              <li key={`${file.name}-${index}`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  {file.type.startsWith("image/") ? <PermitThumbnail file={file} className="size-12 shrink-0 rounded object-cover" /> : <span className="grid size-12 shrink-0 place-items-center rounded bg-muted text-muted-foreground"><FileText size={22} aria-hidden="true" /></span>}
-                  <div className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{file.name}</span>
-                    <span className="block text-xs text-muted-foreground">{fileSize(file.size)} · {savedSnapshot?.permits.includes(file) ? "Saved" : saving ? "Uploading…" : "Not saved yet"}</span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                  <select
-                    aria-label={`Category for ${file.name}`}
-                    value={documentCategories[file.name] ?? "mayors_permit"}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setDocumentCategories((prev) => ({ ...prev, [file.name]: next }));
-                      setDirty(true);
-                    }}
-                    className="h-8 rounded-md border border-border bg-background px-2 text-xs font-normal text-foreground"
-                  >
-                    <option value="mayors_permit">Business / Mayor&apos;s Permit</option>
-                    <option value="barangay_clearance">Barangay Clearance</option>
-                    <option value="fire_sanitary">Fire Safety (FSIC) / Sanitary</option>
-                    <option value="ownership_title">Ownership Title / Tax Dec</option>
-                    <option value="other_verification">Other Verification</option>
-                  </select>
-                  <label className="inline-flex min-h-8 cursor-pointer items-center rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted" aria-label={`Replace ${file.name}`}>
-                    Replace
-                    <input
-                      type="file"
-                      accept="application/pdf,image/jpeg,image/png,image/webp"
-                      className="sr-only"
-                      onChange={(event) => {
-                        const rep = event.target.files?.[0];
-                        event.target.value = "";
-                        if (!rep) return;
-                        if (rep.size === 0 || rep.size > 10 * 1024 * 1024 || !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(rep.type)) {
-                          setPermitError("Replacement file must be a JPG, PNG, WebP or PDF up to 10 MB.");
-                          return;
-                        }
-                        fileEdits.current++;
-                        setPermitPhotos((prev) => {
-                          const copy = [...prev];
-                          copy[index] = rep;
-                          return copy;
-                        });
-                        if (documentCategories[file.name]) {
-                          setDocumentCategories((prev) => {
-                            const next = { ...prev, [rep.name]: prev[file.name] };
-                            delete next[file.name];
-                            return next;
-                          });
-                        }
-                        setDirty(true);
-                        setPermitError("");
-                      }}
-                    />
-                  </label>
-                  <button type="button" className="min-h-8 shrink-0 rounded px-2.5 text-xs font-semibold text-destructive hover:bg-destructive/10" aria-label={`Remove ${file.name}`} onClick={() => { fileEdits.current++; setDirty(true); setPermitError(""); setPermitPhotos((files) => files.filter((_, i) => i !== index)); }}>Remove</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3.5 text-sm leading-relaxed transition-colors hover:bg-muted/50 has-[:checked]:border-action has-[:checked]:bg-action/5">
-          <input className="mt-1 size-4 shrink-0 accent-action" type="checkbox" name="permitNotRequiredConfirmed" value="yes" checked={permitNotRequiredConfirmed} onChange={(event) => { if (preservedDraftValues.current) preservedDraftValues.current.emptyPermitConfirmation = false; setPermitNotRequiredConfirmed(event.target.checked); setNotice(null); }} />
-          <span>This property is an individual residential room, house, or condo exempt from commercial business permits.</span>
-        </label>
-        <div className="grid gap-1.5 pt-1">
-          <label className="grid gap-1 text-xs font-medium text-foreground">
-            <span>Unavailable document explanation or exemption details</span>
-            <textarea
-              className="min-h-20 w-full rounded-xl border border-border bg-background p-3 text-xs font-normal text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              name="permitExemptionReason"
-              maxLength={1000}
-              value={permitExemptionReason}
-              onChange={(e) => {
-                setPermitExemptionReason(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Optional: Explain why any specific document is unavailable, pending renewal, or exempt (e.g. Individual homeowner renting one bedroom, commercial permit exempt under local ordinance)."
-            />
-          </label>
-        </div>
-      </section>
+      <PermitUploadSection
+        sectionClassName={section}
+        city={city}
+        permitPhotos={permitPhotos}
+        isDraggingPermits={isDraggingPermits}
+        onIsDraggingPermitsChange={setIsDraggingPermits}
+        permitError={permitError}
+        onSelectPermitPhotos={selectPermitPhotos}
+        documentCategories={documentCategories}
+        onDocumentCategoryChange={changeDocumentCategory}
+        savedPermits={savedSnapshot?.permits ?? null}
+        saving={saving}
+        onReplacePermit={replacePermitPhoto}
+        onRemovePermit={removePermitPhoto}
+        permitNotRequiredConfirmed={permitNotRequiredConfirmed}
+        onPermitNotRequiredConfirmedChange={changePermitNotRequiredConfirmed}
+        permitExemptionReason={permitExemptionReason}
+        onPermitExemptionReasonChange={changePermitExemptionReason}
+      />
     </div>
 
     <div className="grid gap-4" data-step-panel="4" hidden={step !== 4} style={step === 4 ? undefined : { display: "none" }}>

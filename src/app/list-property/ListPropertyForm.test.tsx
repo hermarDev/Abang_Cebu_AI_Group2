@@ -41,6 +41,7 @@ vi.mock("./draft-save-client", () => ({ executeDraftSave: hooks.save }));
 
 import { notify } from "@/components/ui/AppToaster";
 import { ListPropertyForm, getRentOutlierWarning } from "./ListPropertyForm";
+import { PermitUploadSection, PropertyPhotosSection } from "./PropertyMediaSections";
 
 type Element = ReactElement<Record<string, unknown>>;
 const fields: Record<string, string> = {};
@@ -63,6 +64,11 @@ function walk(node: ReactNode, visit: (element: Element) => void) {
   if (!isValidElement<Record<string, unknown>>(node)) return;
   visit(node);
   walk(node.props.children as ReactNode, visit);
+  if (node.type === PropertyPhotosSection) {
+    walk(PropertyPhotosSection(node.props as Parameters<typeof PropertyPhotosSection>[0]), visit);
+  } else if (node.type === PermitUploadSection) {
+    walk(PermitUploadSection(node.props as Parameters<typeof PermitUploadSection>[0]), visit);
+  }
 }
 function text(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
