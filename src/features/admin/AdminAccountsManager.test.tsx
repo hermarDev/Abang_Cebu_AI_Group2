@@ -16,6 +16,20 @@ describe("AdminAccountsManager", () => {
     expect(html).toContain("Suspended");
     expect(html).toContain("animate-pulse");
   });
+  it("keeps account filters single-line and the same fixed height as search", () => {
+    const html = renderToStaticMarkup(<AdminAccountsManager userId="admin-a" initialRole="verification_officer" />);
+    expect(html).toContain("Field Verification Officer");
+
+    for (const label of ["Filter by role", "Filter by status", "Sort accounts"]) {
+      const trigger = html.match(new RegExp(`<button(?=[^>]*aria-label="${label}")[^>]*>`))?.[0];
+      expect(trigger).toContain("h-11");
+      expect(trigger).toContain("min-w-0");
+      expect(trigger).toContain("whitespace-nowrap");
+    }
+
+    const search = html.match(/<input(?=[^>]*aria-label="Search accounts")[^>]*>/)?.[0];
+    expect(search).toContain("h-11");
+  });
   it("shows counts and the right action per account", () => {
     const row = (account: AdminAccount) => renderToStaticMarkup(<ul><AccountRow account={account} onAction={() => {}} /></ul>);
     const active = row(landlord);
