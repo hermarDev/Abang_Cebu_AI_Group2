@@ -16,11 +16,9 @@ import {
   CornerUpLeft,
   Flag,
   Home,
-  Image as ImageIcon,
   MessageSquare,
   MoreVertical,
   Plus,
-  RefreshCw,
   Search,
   X,
 } from "lucide-react";
