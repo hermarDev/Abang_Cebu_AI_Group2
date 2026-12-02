@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, Popup, setWorkerUrl } from "maplibre-gl";
-import { Building2, UserRound, X } from "lucide-react";
+import { Building2, LocateFixed, UserRound, X } from "lucide-react";
 import { METRO_CEBU_CENTER } from "@/components/map/map-geometry";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -357,16 +357,59 @@ export function refreshPendingVerificationMap({
 export function VerificationPropertyMap({ userId }: { userId: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const locationMarkerRef = useRef<Marker | null>(null);
+  const locationRequestRef = useRef(0);
   const markersRef = useRef<Map<string, { marker: Marker; wrapper: HTMLDivElement; button: HTMLButtonElement; group: CoordinateGroup }>>(new Map());
   const popupRef = useRef<Popup | null>(null);
   const [items, setItems] = useState<VerificationQueueItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tileError, setTileError] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeItem, setActiveItem] = useState<VerificationQueueItem | null>(null);
   const [selectNonce, setSelectNonce] = useState(0);
   const [popupTarget, setPopupTarget] = useState<HTMLDivElement | null>(null);
   const [reload, setReload] = useState(0);
+
+  const locateMe = useCallback((map: MapLibreMap) => {
+    const requestId = ++locationRequestRef.current;
+    const isCurrent = () => locationRequestRef.current === requestId && mapRef.current === map;
+    const fallBack = (message: string) => {
+      if (!isCurrent()) return;
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+      map.flyTo({ center: METRO_CEBU_CENTER, zoom: 12, duration: 500 });
+      setLocating(false);
+      setLocationMessage(message);
+    };
+
+    const geolocation = navigator.geolocation;
+    if (!geolocation) {
+      fallBack("Location is unavailable in this browser. Showing Metro Cebu.");
+      return;
+    }
+
+    setLocating(true);
+    setLocationMessage("Finding your location…");
+    geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (!isCurrent()) return;
+        const center: [number, number] = [coords.longitude, coords.latitude];
+        if (locationMarkerRef.current) {
+          locationMarkerRef.current.setLngLat(center);
+        } else {
+          locationMarkerRef.current = new Marker({ color: "#2563eb" }).setLngLat(center).addTo(map);
+        }
+        map.flyTo({ center, zoom: 15.5, duration: 500 });
+        setLocating(false);
+        setLocationMessage("Showing your location.");
+      },
+      () => fallBack("Could not get your location. Showing Metro Cebu."),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+    );
+  }, []);
 
   const selectProperty = (id: string) => {
     setSelectedId(id);
@@ -460,8 +503,20 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
       bounds.extend(group.coords);
     }
     if (!bounds.isEmpty()) mapInstance.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 0 });
+    const onLoad = () => {
+      setMapReady(true);
+      locateMe(mapInstance);
+    };
+    mapInstance.once("load", onLoad);
 
     return () => {
+      mapInstance.off("load", onLoad);
+      locationRequestRef.current += 1;
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+      setMapReady(false);
+      setLocating(false);
+      setLocationMessage("");
       popupRef.current?.remove();
       popupRef.current = null;
       setPopupTarget(null);
@@ -470,7 +525,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
       mapInstance.remove();
       mapRef.current = null;
     };
-  }, [items, coordinateGroups]);
+  }, [items, coordinateGroups, locateMe]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -549,6 +604,16 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className={`${styles.mapRoot} relative min-h-[50dvh] overflow-hidden rounded-2xl border border-border lg:h-[70dvh]`}>
         <div ref={containerRef} className="h-[50dvh] min-h-80 w-full touch-pan-y lg:h-[70dvh]" role="region" aria-label="Pending properties map" />
+        <div className="absolute top-3 right-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+          <button type="button" aria-label="Locate me" title="Locate me" disabled={!mapReady || locating}
+            onClick={() => { if (mapRef.current) locateMe(mapRef.current); }}
+            className={`grid size-11 place-items-center rounded-lg border border-border bg-card text-action shadow-md enabled:hover:bg-muted disabled:opacity-50 ${focusRing}`}>
+            <LocateFixed size={20} aria-hidden="true" />
+          </button>
+          <p role="status" className={locationMessage ? "m-0 rounded-lg border border-border bg-card px-3 py-2 text-xs text-card-foreground shadow-md" : "sr-only"}>
+            {locationMessage}
+          </p>
+        </div>
         {selectedItem && !selectedCoords && (
           <div role="status" className="absolute top-3 left-3 z-10 rounded-xl border border-border bg-card/95 px-3 py-2 text-xs text-card-foreground shadow-md backdrop-blur">
             <strong>{selectedItem.title || "Selected property"}</strong> has no map coordinates.
