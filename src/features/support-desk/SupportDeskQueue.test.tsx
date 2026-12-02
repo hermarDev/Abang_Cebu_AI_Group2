@@ -49,6 +49,20 @@ describe("SupportDeskQueue", () => {
     expect(html).toContain("animate-pulse");
   });
 
+  it("renders initial tickets immediately without skeleton when initialLoaded is true", () => {
+    const html = renderToStaticMarkup(
+      <SupportDeskQueue
+        userId="supp-1"
+        initialStatus="open"
+        initialTickets={[{ ...ticket, ticketNumber: "SUP-01042" }]}
+        initialLoaded
+      />,
+    );
+    expect(html).toContain("SUP-01042");
+    expect(html).toContain("Threatening message from landlord");
+    expect(html).not.toContain("animate-pulse");
+  });
+
   it("renders ticket details, optional ticketNumber badge, and action buttons for open tickets", () => {
     const openHtml = row({ ...ticket, ticketNumber: "SUP-01042" });
     expect(openHtml).toContain("SUP-01042");

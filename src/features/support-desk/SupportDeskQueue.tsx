@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { notify } from "@/components/ui/AppToaster";
 import { Badge } from "@/components/ui/Badge";
@@ -234,19 +234,25 @@ export async function loadSupportDeskTickets(
 export function SupportDeskQueue({
   userId,
   initialStatus = "open",
+  initialTickets,
+  initialLoaded = false,
 }: {
   userId: string;
   initialStatus?: string;
+  initialTickets?: SupportDeskTicket[];
+  initialLoaded?: boolean;
 }) {
-  const [status, setStatus] = useState(
-    tabs.some((t) => t.value === initialStatus) ? initialStatus! : "open",
-  );
+  const resolvedInitialStatus = tabs.some((t) => t.value === initialStatus) ? initialStatus! : "open";
+  const [status, setStatus] = useState(resolvedInitialStatus);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 10;
-  const [tickets, setTickets] = useState<SupportDeskTicket[] | null>(null);
+  const [tickets, setTickets] = useState<SupportDeskTicket[] | null>(
+    initialLoaded ? (initialTickets ?? []) : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const skipInitialFetchRef = useRef(Boolean(initialLoaded));
 
   // Dialog State
   const [dialogTicket, setDialogTicket] = useState<SupportDeskTicket | null>(null);
@@ -258,6 +264,12 @@ export function SupportDeskQueue({
   const [dialogError, setDialogError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      if (status === resolvedInitialStatus && search === "" && reloadKey === 0) {
+        return;
+      }
+    }
     const abort = new AbortController();
     (async () => {
       setTickets(null);
@@ -276,7 +288,7 @@ export function SupportDeskQueue({
       }
     })();
     return () => abort.abort();
-  }, [status, search, userId, reloadKey]);
+  }, [status, search, userId, reloadKey, resolvedInitialStatus]);
 
   const openAction = (ticket: SupportDeskTicket, action: SupportActionType) => {
     setDialogTicket(ticket);

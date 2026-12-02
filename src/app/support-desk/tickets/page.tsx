@@ -1,10 +1,21 @@
 import { notFound, redirect } from "next/navigation";
 import { loadProfile } from "@/lib/supabase/profile";
+import { createClient } from "@/lib/supabase/server";
 import { signProfileAvatar } from "@/lib/profile-avatar";
+import { querySupportDeskTickets } from "@/server/support-desk-tickets";
 import { SupportDeskWorkspaceLayout } from "@/features/support-desk/SupportDeskWorkspaceLayout";
-import { SupportDeskQueue } from "@/features/support-desk/SupportDeskQueue";
+import { SupportDeskQueue, type SupportDeskTicket } from "@/features/support-desk/SupportDeskQueue";
 
 export const dynamic = "force-dynamic";
+
+const INITIAL_STATUS_VALUES = new Set([
+  "open",
+  "in_progress",
+  "awaiting_landlord",
+  "escalated",
+  "resolved",
+  "all",
+]);
 
 export default async function SupportDeskTicketsPage({
   searchParams,
@@ -24,7 +35,19 @@ export default async function SupportDeskTicketsPage({
     notFound();
   }
 
-  const avatarUrl = await signProfileAvatar(user.id, profile.avatar_url);
+  const initialStatus = status && INITIAL_STATUS_VALUES.has(status) ? status : "open";
+  const supabase = await createClient();
+  const [avatarUrl, initialResult] = await Promise.all([
+    signProfileAvatar(user.id, profile.avatar_url),
+    querySupportDeskTickets(supabase, {
+      status: initialStatus,
+      limit: 100,
+      offset: 0,
+    }).catch(() => ({ data: null, error: true })),
+  ]);
+
+  const initialLoaded = !initialResult.error && Array.isArray(initialResult.data);
+  const initialTickets = initialLoaded ? (initialResult.data as SupportDeskTicket[]) : undefined;
 
   return (
     <SupportDeskWorkspaceLayout
@@ -34,7 +57,12 @@ export default async function SupportDeskTicketsPage({
       title="Customer Support Tickets"
       subtitle="Review complaints, coordinate landlord responses, and escalate issues."
     >
-      <SupportDeskQueue userId={user.id} initialStatus={status} />
+      <SupportDeskQueue
+        userId={user.id}
+        initialStatus={initialStatus}
+        initialTickets={initialTickets}
+        initialLoaded={initialLoaded}
+      />
     </SupportDeskWorkspaceLayout>
   );
 }
