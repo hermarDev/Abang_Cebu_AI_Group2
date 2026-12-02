@@ -2,8 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { redirect } from "next/navigation";
+import type { RentalResult } from "@/contracts/preview";
 import { loadProfile } from "@/lib/supabase/profile";
+import { createPublicClient } from "@/lib/supabase/server";
 import { MessagingInbox } from "@/features/messages/MessagingInbox";
+import { loadPublicRentals } from "@/server/rentals/public-rentals";
+import { uuidPattern } from "@/server/role-access";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Messages — AbangCebu", description: "Your conversations with landlords." };
@@ -29,6 +33,18 @@ export default async function MessagesPage(props?: { searchParams?: Promise<{ th
   const listing = sp?.listing;
   const initialThreadId = typeof thread === "string" ? thread : null;
   const initialListingId = typeof listing === "string" ? listing : null;
+  let initialListing: RentalResult | null = null;
+  if (initialListingId && uuidPattern.test(initialListingId)) {
+    try {
+      const client = createPublicClient();
+      if (client) {
+        const result = await loadPublicRentals(client, initialListingId);
+        if (result.status === "ok") initialListing = result.rentals[0] ?? null;
+      }
+    } catch {
+      // The inbox can retry the public lookup on the client.
+    }
+  }
   const link = "inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
   return <main className="flex h-[100dvh] flex-col bg-background text-foreground">
@@ -39,6 +55,6 @@ export default async function MessagesPage(props?: { searchParams?: Promise<{ th
       <h1 className="text-base font-semibold text-foreground">Messages</h1>
       <div className="flex flex-1 items-center justify-end" aria-hidden="true" />
     </header>
-    <div className="min-h-0 flex-1 p-0 sm:p-4 lg:p-6"><MessagingInbox userId={user.id} userRole="renter" initialThreadId={initialThreadId} initialListingId={initialListingId} /></div>
+    <div className="min-h-0 flex-1 p-0 sm:p-4 lg:p-6"><MessagingInbox userId={user.id} userRole="renter" initialThreadId={initialThreadId} initialListingId={initialListingId} initialListing={initialListing} /></div>
   </main>;
 }
