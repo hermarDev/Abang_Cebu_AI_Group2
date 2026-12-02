@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { PASSWORD_RESET_CALLBACK_PATH } from "@/lib/auth/password-reset";
 import { validateResetRequest } from "@/lib/auth/password-reset-validation";
-import { createRateLimiter, getClientIp } from "@/server/rate-limit";
+import { passwordResetRequestLimiter } from "@/server/api-limiters";
+import { getClientIp } from "@/server/rate-limit";
 import { readBoundedJson } from "@/server/bounded-body";
 import { getSiteOrigin } from "@/server/site-origin";
 
@@ -12,15 +13,13 @@ const genericSuccess = {
   message: "If an account is associated with this email, a password recovery link has been dispatched.",
 } as const;
 
-const resetLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxPerIp: 5, maxPerActor: 3 });
-
 function hasExceededRateLimit(request: Request, email: string, now: number) {
   // Production IP identity must come from a trusted proxy (Cloudflare or Caddy reverse proxy), never a spoofable client header.
   const clientIp = getClientIp(request);
   if (!clientIp) return true;
 
   const emailKey = createHash("sha256").update(email).digest("hex");
-  return !resetLimiter.check(request, emailKey, now);
+  return !passwordResetRequestLimiter.check(request, emailKey, now);
 }
 
 async function addTimingJitter(startedAt: number) {

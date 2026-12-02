@@ -1,7 +1,6 @@
-import { createRateLimiter } from "@/server/rate-limit";
+import { abuseReportLimiter } from "@/server/api-limiters";
 import { limited, readJson, reply, requireMessagingUser, rpcFailure, uuidPattern } from "@/server/messaging-api";
 
-const reportLimiter = createRateLimiter({ windowMs: 15 * 60_000, maxPerIp: 10, maxPerActor: 10 });
 const TARGETS = ["conversation", "message", "listing", "account"];
 const CATEGORIES = ["scam_or_fraud", "harassment", "inaccurate_listing", "off_platform_payment", "spam", "other"];
 const optionalUuid = (value: unknown) => value === undefined || value === null || (typeof value === "string" && uuidPattern.test(value));
@@ -10,7 +9,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireMessagingUser(request);
     if (session.response) return session.response;
-    const limit = limited(reportLimiter, request, session.user.id);
+    const limit = limited(abuseReportLimiter, request, session.user.id);
     if (limit) return limit;
 
     const parsed = await readJson(request);

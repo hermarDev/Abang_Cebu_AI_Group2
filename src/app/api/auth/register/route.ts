@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { validateRegistration } from "@/lib/auth/validation";
-import { createRateLimiter, getClientIp } from "@/server/rate-limit";
+import { registerLimiter } from "@/server/api-limiters";
+import { getClientIp } from "@/server/rate-limit";
 import { readBoundedJson } from "@/server/bounded-body";
 import { getSiteOrigin } from "@/server/site-origin";
 import { mapSupabaseAuthError } from "@/lib/auth/auth-error";
@@ -12,7 +13,6 @@ const registrationAccepted: RegisterSuccessResponse = {
   success: true,
   message: "If registration can proceed, check your email for the next steps.",
 };
-const registerLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxPerIp: 5, maxPerActor: 3 });
 
 function hasExceededRateLimit(request: Request, email: string) {
   const clientIp = getClientIp(request);

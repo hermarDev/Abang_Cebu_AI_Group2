@@ -1,5 +1,6 @@
 import "server-only";
 import { PLACE_BOUNDS } from "@/lib/search/places";
+import { boundedSet } from "@/server/landlord-portfolio-cache";
 
 export type ReverseGeocodeResult = {
   address: string;
@@ -112,11 +113,7 @@ async function queryNominatim(longitude: number, latitude: number): Promise<Reve
 }
 
 function storeCachedResult(key: string, result: ReverseGeocodeResult) {
-  if (reverseCache.size >= CACHE_LIMIT && !reverseCache.has(key)) {
-    const oldest = reverseCache.keys().next().value;
-    if (oldest !== undefined) reverseCache.delete(oldest);
-  }
-  reverseCache.set(key, { expires: Date.now() + CACHE_TTL_MS, result });
+  boundedSet(reverseCache, key, { expires: Date.now() + CACHE_TTL_MS, result }, CACHE_LIMIT);
 }
 
 async function resolveReverseGeocode(longitude: number, latitude: number, cacheKey: string): Promise<ReverseGeocodeResult | null> {

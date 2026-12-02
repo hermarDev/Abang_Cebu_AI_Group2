@@ -95,3 +95,45 @@ export const accountAvatarLimiter = createRateLimiter({
   maxPerIp: 15,
   maxPerActor: 10,
 });
+
+export const registerLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxPerIp: 5,
+  maxPerActor: 3,
+});
+
+export const passwordResetRequestLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxPerIp: 5,
+  maxPerActor: 3,
+});
+
+export const messageAttachmentUploadLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxPerIp: 20,
+  maxPerActor: 20,
+});
+
+export const messageSendLimiter = createRateLimiter({
+  windowMs: 5 * 60_000,
+  maxPerIp: 30,
+  maxPerActor: 30,
+});
+
+export const inquiryCreateLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxPerIp: 10,
+  maxPerActor: 10,
+});
+
+export const abuseReportLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxPerIp: 10,
+  maxPerActor: 10,
+});
+
+export const supportAttachmentReadLimiter = createRateLimiter({
+  windowMs: 5 * 60_000,
+  maxPerIp: 30,
+  maxPerActor: 30,
+});

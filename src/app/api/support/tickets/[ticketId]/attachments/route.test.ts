@@ -114,6 +114,14 @@ describe("GET /api/support/tickets/[ticketId]/attachments", () => {
     });
   });
 
+  it("returns 403 (not 404) when a guest token is provided for a non-existent ticket", async () => {
+    mocks.adminTicketSelect.mockResolvedValue({ data: null, error: null });
+
+    const res = await GET(makeRequest(VALID_PATH, { "x-support-token": "wrong-token" }), makeContext());
+    expect(res.status).toBe(403);
+    expect(mocks.createSignedUrl).not.toHaveBeenCalled();
+  });
+
   it("returns 401 when unauthenticated without a guest token", async () => {
     const res = await GET(makeRequest(VALID_PATH), makeContext());
     expect(res.status).toBe(401);

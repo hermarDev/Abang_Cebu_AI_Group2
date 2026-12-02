@@ -7,12 +7,10 @@ const mocks = vi.hoisted(() => ({
   createSignedUrls: vi.fn(),
   createUser: vi.fn(),
   deleteUser: vi.fn(),
+  createAdminClient: vi.fn(),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls }) },
-    auth: { admin: { createUser: mocks.createUser, deleteUser: mocks.deleteUser } },
-  }),
+  createAdminClient: () => mocks.createAdminClient(),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: mocks.getUser },
@@ -30,6 +28,10 @@ function setup() {
   mocks.createSignedUrls.mockResolvedValue({ data: [], error: null });
   mocks.createUser.mockResolvedValue({ data: { user: { id: "new-user-1" } }, error: null });
   mocks.deleteUser.mockResolvedValue({ data: {}, error: null });
+  mocks.createAdminClient.mockImplementation(() => ({
+    storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls }) },
+    auth: { admin: { createUser: mocks.createUser, deleteUser: mocks.deleteUser } },
+  }));
 }
 const guardCases = (call: (headers?: Record<string, string>) => Promise<Response>) => {
   it("401 unauthenticated", async () => {
@@ -198,6 +200,24 @@ describe("POST /api/admin/accounts", () => {
       mocks.rpc.mockResolvedValueOnce({ data: { user_id: "existing-u-1", role: "customer_support", email: "jane.doe@example.com" }, error: null });
       const mismatchRes = await post(validStaff);
       expect(mismatchRes.status).toBe(409);
+    });
+
+    it("returns 503 when createAdminClient throws during create_staff", async () => {
+      mocks.createAdminClient.mockImplementationOnce(() => {
+        throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY");
+      });
+      const res = await post(validStaff);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "Admin service is temporarily unavailable." });
+    });
+
+    it("reconciles retry when tracked email differs only in casing", async () => {
+      mocks.rpc
+        .mockResolvedValueOnce({ data: { user_id: "existing-u-1", role: "verification_officer", email: "jane.doe@example.com" }, error: null })
+        .mockResolvedValueOnce({ data: { success: true }, error: null });
+      const res = await post({ ...validStaff, email: "Jane.Doe@Example.com" });
+      expect(res.status).toBe(200);
+      expect(mocks.createUser).not.toHaveBeenCalled();
     });
   });
 });

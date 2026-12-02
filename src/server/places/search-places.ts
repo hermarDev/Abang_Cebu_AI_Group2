@@ -1,5 +1,6 @@
 import "server-only";
 import { parsePhotonPlaces, PLACE_BOUNDS, type PlaceResult } from "@/lib/search/places";
+import { boundedSet } from "@/server/landlord-portfolio-cache";
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const CACHE_LIMIT = 100;
@@ -40,10 +41,6 @@ async function fetchPlaces(query: string, normalized: string): Promise<PlaceResu
   if (!response.ok) throw new Error("Place search provider is unavailable.");
 
   const places = parsePhotonPlaces(await response.json());
-  if (cache.size >= CACHE_LIMIT) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(normalized, { expires: Date.now() + CACHE_TTL_MS, places });
+  boundedSet(cache, normalized, { expires: Date.now() + CACHE_TTL_MS, places }, CACHE_LIMIT);
   return places;
 }

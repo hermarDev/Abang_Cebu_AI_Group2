@@ -1,7 +1,6 @@
-import { createRateLimiter } from "@/server/rate-limit";
+import { messageSendLimiter } from "@/server/api-limiters";
 import { enrichMessagesWithSignedAttachments, enrichThreads, invalidMessage, limited, readJson, reply, requireMessagingUser, rpcFailure, uuidPattern, validMessagePayload } from "@/server/messaging-api";
 
-const messageLimiter = createRateLimiter({ windowMs: 5 * 60_000, maxPerIp: 30, maxPerActor: 30 });
 type Context = { params: Promise<{ threadId: string }> };
 const badThread = () => reply({ error: "Choose a valid conversation." }, 400);
 
@@ -42,7 +41,7 @@ export async function POST(request: Request, context: Context) {
   try {
     const session = await requireMessagingUser(request);
     if (session.response) return session.response;
-    const limit = limited(messageLimiter, request, session.user.id);
+    const limit = limited(messageSendLimiter, request, session.user.id);
     if (limit) return limit;
     const { threadId } = await context.params;
     if (!uuidPattern.test(threadId)) return badThread();

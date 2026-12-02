@@ -1,4 +1,5 @@
 import type { createClient } from "@/lib/supabase/server";
+import { boundedSet } from "@/server/landlord-portfolio-cache";
 import { mapListing, mapSubmittedRental } from "@/server/rentals/map-listing";
 import type { RentalResult } from "@/contracts/preview";
 
@@ -72,11 +73,7 @@ export async function signSubmittedPhotos(rows: unknown[]): Promise<Map<string, 
     for (const item of data) {
       if (item.path && item.signedUrl && !item.error) {
         signed.set(item.path, item.signedUrl);
-        if (signedPhotoCache.size >= SIGNED_PHOTO_CACHE_LIMIT && !signedPhotoCache.has(item.path)) {
-          const oldest = signedPhotoCache.keys().next().value;
-          if (oldest !== undefined) signedPhotoCache.delete(oldest);
-        }
-        signedPhotoCache.set(item.path, { url: item.signedUrl, expiresAt });
+        boundedSet(signedPhotoCache, item.path, { url: item.signedUrl, expiresAt }, SIGNED_PHOTO_CACHE_LIMIT);
       }
     }
   } catch { /* shortcut: unsigned photos degrade to no image; add logging when observability exists */ }

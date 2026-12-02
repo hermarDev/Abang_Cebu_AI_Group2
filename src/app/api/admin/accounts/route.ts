@@ -78,10 +78,16 @@ export async function POST(request: Request) {
       ? (existingOp as { user_id: string; role?: unknown; email?: unknown }) : null;
     let targetUserId: string;
     let isRetry = false;
-    const admin = createAdminClient();
+    let admin: ReturnType<typeof createAdminClient>;
+    try {
+      admin = createAdminClient();
+    } catch {
+      return jsonError("Admin service is temporarily unavailable.", 503);
+    }
 
     if (trackedOp) {
-      if (trackedOp.role !== role || trackedOp.email !== email.trim()) {
+      const normalizedTrackedEmail = typeof trackedOp.email === "string" ? trackedOp.email.trim().toLowerCase() : "";
+      if (trackedOp.role !== role || normalizedTrackedEmail !== email.trim().toLowerCase()) {
         return jsonError("Operation conflict. Reload and retry.", 409);
       }
       // Operation already has a created user - reconcile it
