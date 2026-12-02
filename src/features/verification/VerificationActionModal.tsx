@@ -21,9 +21,14 @@ export type VerificationQueueItem = {
   city?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  coverPhotoUrl?: string | null;
+  photoUrls?: string[];
+  monthlyRent?: number | null;
   landlordId?: string | null;
   landlordName?: string | null;
   landlordPhone?: string | null;
+  landlordAvatarUrl?: string | null;
+  landlordBio?: string | null;
   submissionDraftId: string;
   submissionExpectedRevision: number;
   submissionOperationId: string;
