@@ -97,7 +97,9 @@ export function PropertyDetailsSheetBody({
   const rawType = rental?.propertyType ?? rental?.type ?? "Property";
   const propertyTypeLabel = PROPERTY_TYPE_NAMES[rawType] ?? rawType.replaceAll(/[-_]/g, " ");
 
-  const isVerified = rental?.verificationStatus === "property_verified";
+  const isVerified =
+    rental?.verificationStatus === "property_verified" ||
+    rental?.verificationStatus === "fully_verified";
   const isPending = rental?.verificationStatus === "unverified";
 
   const occupancy = formatOccupancy(rental?.maxOccupants);
