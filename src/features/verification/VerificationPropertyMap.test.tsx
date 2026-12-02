@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { METRO_CEBU_CENTER } from "@/components/map/map-geometry";
+import { loadPendingVerificationMap } from "./verification-map-data";
 import { refreshPendingVerificationMap, SelectedPropertyPreview, VerificationMapCard, VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
 import type { VerificationQueueItem } from "./VerificationQueue";
 
@@ -18,6 +20,57 @@ vi.mock("@/features/notifications/NotificationBell", () => ({ NotificationBell: 
 vi.mock("@/components/ui/AccountMenu", () => ({ AccountMenu: () => null }));
 vi.mock("@/features/map/AppearanceControls", () => ({ AppearanceControls: () => null }));
 vi.mock("@/features/map/useFinderTheme", () => ({ useFinderTheme: () => ({ preference: "system", resolvedTheme: "light", setPreference: () => {} }) }));
+
+const { hooks, map, marker, markerCreated } = vi.hoisted(() => ({
+  hooks: {
+    active: false,
+    stateIndex: 0,
+    refIndex: 0,
+    states: [] as unknown[],
+    refs: [] as { current: unknown }[],
+    effects: [] as (() => void | (() => void))[],
+  },
+  map: { addControl: vi.fn(), on: vi.fn(), once: vi.fn(), off: vi.fn(), flyTo: vi.fn(), remove: vi.fn() },
+  marker: { setLngLat: vi.fn().mockReturnThis(), addTo: vi.fn().mockReturnThis(), remove: vi.fn() },
+  markerCreated: vi.fn(),
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) => {
+      if (!hooks.active) return react.useState(initial);
+      const index = hooks.stateIndex++;
+      if (!(index in hooks.states)) hooks.states[index] = initial;
+      return [hooks.states[index], (value: unknown) => { hooks.states[index] = value; }];
+    },
+    useRef: (initial: unknown) => {
+      if (!hooks.active) return react.useRef(initial);
+      return hooks.refs[hooks.refIndex++] ??= { current: initial };
+    },
+    useEffect: (effect: () => void | (() => void)) => {
+      if (hooks.active) hooks.effects.push(effect);
+    },
+    useMemo: (calculate: () => unknown, deps: React.DependencyList) =>
+      hooks.active ? calculate() : react.useMemo(calculate, deps),
+    useCallback: (callback: () => unknown, deps: React.DependencyList) =>
+      hooks.active ? callback : react.useCallback(callback, deps),
+  };
+});
+
+vi.mock("maplibre-gl", () => ({
+  Map: class { constructor() { return map; } },
+  Marker: class { constructor(options: unknown) { markerCreated(options); return marker; } },
+  LngLatBounds: class { isEmpty() { return true; } },
+  AttributionControl: class {},
+  setWorkerUrl: vi.fn(),
+}));
+
+vi.mock("./verification-map-data", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./verification-map-data")>(),
+  loadPendingVerificationMap: vi.fn().mockResolvedValue([]),
+}));
 
 const previewItem: VerificationQueueItem = {
   id: "p2",
@@ -59,6 +112,102 @@ function findButton(node: ReactNode, label: string): ReactElement<{ onClick?: (e
 }
 
 import VerificationMapPage from "@/app/verification/map/page";
+
+function findMapElement(node: ReactNode, name: string, value: string): ReactElement<Record<string, unknown>> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const match = findMapElement(child, name, value);
+      if (match) return match;
+    }
+  }
+  if (!isValidElement<Record<string, unknown>>(node)) return;
+  if (node.props[name] === value) return node;
+  return findMapElement(node.props.children as ReactNode, name, value);
+}
+
+describe("verification map geolocation", () => {
+  function renderMap() {
+    hooks.stateIndex = 0;
+    hooks.refIndex = 0;
+    hooks.effects = [];
+    const tree = VerificationPropertyMap({ userId: "user" });
+    const container = findMapElement(tree, "aria-label", "Pending properties map");
+    (container?.props.ref as { current: unknown }).current = {};
+    return tree;
+  }
+
+  async function mountMap(getCurrentPosition?: Geolocation["getCurrentPosition"]) {
+    hooks.active = true;
+    vi.stubGlobal("navigator", getCurrentPosition ? { geolocation: { getCurrentPosition } } : {});
+    vi.stubGlobal("document", { documentElement: { classList: { contains: () => false } } });
+    renderMap();
+    hooks.effects[0]();
+    await vi.mocked(loadPendingVerificationMap).mock.results.at(-1)?.value;
+    renderMap();
+    return hooks.effects[1]();
+  }
+
+  function loadMap() {
+    expect(map.once).toHaveBeenCalledExactlyOnceWith("load", expect.any(Function));
+    map.once.mock.calls[0][1]();
+  }
+
+  afterEach(() => {
+    hooks.active = false;
+    hooks.states = [];
+    hooks.refs = [];
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("requests fresh GPS on load, then updates the blue marker when Locate me is clicked", async () => {
+    const getCurrentPosition = vi.fn<Geolocation["getCurrentPosition"]>();
+    const cleanup = await mountMap(getCurrentPosition);
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+
+    loadMap();
+    expect(getCurrentPosition).toHaveBeenCalledExactlyOnceWith(expect.any(Function), expect.any(Function), {
+      enableHighAccuracy: true, timeout: 8000, maximumAge: 0,
+    });
+    const pending = renderMap();
+    expect(findMapElement(pending, "aria-label", "Locate me")?.props.disabled).toBe(true);
+    expect(findMapElement(pending, "role", "status")?.props.children).toBe("Finding your location…");
+
+    const position = (longitude: number, latitude: number) => ({ coords: { longitude, latitude } }) as GeolocationPosition;
+    getCurrentPosition.mock.calls[0][0](position(123.9, 10.3));
+    expect(markerCreated).toHaveBeenCalledExactlyOnceWith({ color: "#2563eb" });
+    expect(marker.setLngLat).toHaveBeenCalledWith([123.9, 10.3]);
+    expect(marker.addTo).toHaveBeenCalledWith(map);
+    expect(map.flyTo).toHaveBeenCalledWith({ center: [123.9, 10.3], zoom: 15.5, duration: 500 });
+
+    const locateButton = findMapElement(renderMap(), "aria-label", "Locate me");
+    expect(locateButton?.props.disabled).toBe(false);
+    (locateButton?.props.onClick as () => void)();
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    getCurrentPosition.mock.calls[1][0](position(123.91, 10.31));
+    expect(marker.setLngLat).toHaveBeenLastCalledWith([123.91, 10.31]);
+    expect(map.flyTo).toHaveBeenLastCalledWith({ center: [123.91, 10.31], zoom: 15.5, duration: 500 });
+
+    (findMapElement(renderMap(), "aria-label", "Locate me")?.props.onClick as () => void)();
+    cleanup?.();
+    expect(marker.remove).toHaveBeenCalledOnce();
+    getCurrentPosition.mock.calls[2][0](position(123.92, 10.32));
+    expect(map.flyTo).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["denied", "unavailable"])("falls back to Metro Cebu when geolocation is %s", async (mode) => {
+    const getCurrentPosition = vi.fn<Geolocation["getCurrentPosition"]>();
+    const cleanup = await mountMap(mode === "denied" ? getCurrentPosition : undefined);
+    loadMap();
+    if (mode === "denied") getCurrentPosition.mock.calls[0][1]?.({ code: 1 } as GeolocationPositionError);
+    expect(map.flyTo).toHaveBeenCalledExactlyOnceWith({ center: METRO_CEBU_CENTER, zoom: 12, duration: 500 });
+    expect(markerCreated).not.toHaveBeenCalled();
+    const tree = renderMap();
+    expect(findMapElement(tree, "role", "status")?.props.children).toContain("Showing Metro Cebu.");
+    expect(findMapElement(tree, "aria-label", "Locate me")?.props.disabled).toBe(false);
+    cleanup?.();
+  });
+});
 
 describe("verification map page access", () => {
   it("redirects guests and denies non-verifiers or suspended staff, while allowing active verifiers", async () => {
