@@ -1,7 +1,5 @@
-import { createRateLimiter } from "@/server/rate-limit";
+import { inquiryCreateLimiter } from "@/server/api-limiters";
 import { enrichThreads, invalidMessage, limited, readJson, reply, requireMessagingUser, rpcFailure, uuidPattern, validMessageBody } from "@/server/messaging-api";
-
-const inquiryLimiter = createRateLimiter({ windowMs: 15 * 60_000, maxPerIp: 10, maxPerActor: 10 });
 
 export async function GET(request: Request) {
   try {
@@ -20,7 +18,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireMessagingUser(request, ["renter"]);
     if (session.response) return session.response;
-    const limit = limited(inquiryLimiter, request, session.user.id);
+    const limit = limited(inquiryCreateLimiter, request, session.user.id);
     if (limit) return limit;
 
     const parsed = await readJson(request);

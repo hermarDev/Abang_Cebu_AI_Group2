@@ -11,19 +11,13 @@ const fixture = vi.hoisted(() => ({
   remove: vi.fn(async () => ({ error: null })),
   signProfileAvatar: vi.fn(async () => "https://example.test/signed.png"),
   invalidateProfileAvatarCache: vi.fn(),
+  createAdminClient: vi.fn(),
 }));
 
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ auth: { signInWithPassword: fixture.signIn, signOut: fixture.signOut } }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    storage: {
-      from: () => ({
-        upload: fixture.upload,
-        remove: fixture.remove,
-      }),
-    },
-  }),
+  createAdminClient: () => fixture.createAdminClient(),
 }));
 vi.mock("@/lib/profile-avatar", () => ({
   PROFILE_AVATAR_BUCKET: "avatars",
@@ -251,6 +245,14 @@ describe("account avatar actions", () => {
     fixture.upload.mockClear();
     fixture.remove.mockClear();
     fixture.signProfileAvatar.mockClear();
+    fixture.createAdminClient.mockImplementation(() => ({
+      storage: {
+        from: () => ({
+          upload: fixture.upload,
+          remove: fixture.remove,
+        }),
+      },
+    }));
     vi.mocked(revalidatePath).mockClear();
   });
 
@@ -316,5 +318,20 @@ describe("account avatar actions", () => {
 
     fixture.remove.mockRejectedValueOnce(new Error("storage unavailable"));
     expect((await removeAccountAvatar()).success).toBe(true);
+  });
+
+  it("returns a clean error when createAdminClient throws during avatar upload", async () => {
+    fixture.createAdminClient.mockImplementationOnce(() => {
+      throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY");
+    });
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "avatar.png", { type: "image/png" });
+    const data = new FormData();
+    data.set("avatar", file);
+
+    const result = await updateAccountAvatar(data);
+    expect(result).toEqual({
+      success: false,
+      message: "Profile photos aren’t ready yet. Please try again later.",
+    });
   });
 });

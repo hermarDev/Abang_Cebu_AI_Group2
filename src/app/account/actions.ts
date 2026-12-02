@@ -109,11 +109,17 @@ export async function updateAccountAvatar(formData: FormData): Promise<AvatarAct
     return { success: false, message: "Choose a JPG, PNG, or WebP image." };
   }
   const avatarPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
-  const { error: uploadError } = await createAdminClient().storage.from(PROFILE_AVATAR_BUCKET).upload(avatarPath, bytes, {
-    cacheControl: "3600",
-    contentType: value.type,
-    upsert: false,
-  });
+  let uploadError: unknown = null;
+  try {
+    const result = await createAdminClient().storage.from(PROFILE_AVATAR_BUCKET).upload(avatarPath, bytes, {
+      cacheControl: "3600",
+      contentType: value.type,
+      upsert: false,
+    });
+    uploadError = result.error;
+  } catch {
+    return { success: false, message: "Profile photos aren’t ready yet. Please try again later." };
+  }
   if (uploadError) return { success: false, message: "Profile photos aren’t ready yet. Please try again later." };
 
   const { data, error } = await supabase.from("profiles").update({ avatar_url: avatarPath }).eq("id", user.id).select("id").maybeSingle();

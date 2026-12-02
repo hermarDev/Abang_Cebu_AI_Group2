@@ -1,17 +1,16 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inspectDraftMedia } from "@/app/api/property-drafts/media-validation";
 import { MAX_UPLOAD_MULTIPART_BYTES, readBoundedFormData } from "@/server/bounded-body";
-import { createRateLimiter } from "@/server/rate-limit";
+import { messageAttachmentUploadLimiter } from "@/server/api-limiters";
 import { limited, reply, requireMessagingUser, uuidPattern } from "@/server/messaging-api";
 
-const uploadLimiter = createRateLimiter({ windowMs: 60_000, maxPerIp: 20, maxPerActor: 20 });
 type Context = { params: Promise<{ threadId: string }> };
 
 export async function POST(request: Request, context: Context) {
   try {
     const session = await requireMessagingUser(request);
     if (session.response) return session.response;
-    const limit = limited(uploadLimiter, request, session.user.id);
+    const limit = limited(messageAttachmentUploadLimiter, request, session.user.id);
     if (limit) return limit;
 
     const { threadId } = await context.params;

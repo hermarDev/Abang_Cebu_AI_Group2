@@ -1,10 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isValidUuid } from "@/lib/support/validation";
-import { createRateLimiter } from "@/server/rate-limit";
+import { supportAttachmentReadLimiter } from "@/server/api-limiters";
 import { reply, SUPPORT_ATTACHMENTS_BUCKET, verifyGuestSupportToken } from "@/server/support-api";
-
-const attachmentReadLimiter = createRateLimiter({ windowMs: 5 * 60_000, maxPerIp: 30, maxPerActor: 30 });
 
 type Context = { params: Promise<{ ticketId: string }> };
 
@@ -41,7 +39,7 @@ export async function GET(request: Request, context: Context) {
   } | null = null;
 
   if (guestToken) {
-    const rate = attachmentReadLimiter.checkDetailed(request, `guest:${ticketId}`);
+    const rate = supportAttachmentReadLimiter.checkDetailed(request, `guest:${ticketId}`);
     if (!rate.allowed) {
       return reply(
         { error: "Too many attachment requests. Please wait a moment." },
@@ -58,10 +56,7 @@ export async function GET(request: Request, context: Context) {
     if (guestTicketError) {
       return reply({ error: "Could not load ticket." }, 503);
     }
-    if (!data) {
-      return reply({ error: "Ticket not found." }, 404);
-    }
-    if (!verifyGuestSupportToken(guestToken, data.guest_access_token_hash)) {
+    if (!data || !verifyGuestSupportToken(guestToken, data.guest_access_token_hash)) {
       return reply({ error: "Access denied." }, 403);
     }
     ticket = data;
@@ -76,7 +71,7 @@ export async function GET(request: Request, context: Context) {
       return reply({ error: "Sign in to access attachments." }, 401);
     }
 
-    const rate = attachmentReadLimiter.checkDetailed(request, user.id);
+    const rate = supportAttachmentReadLimiter.checkDetailed(request, user.id);
     if (!rate.allowed) {
       return reply(
         { error: "Too many attachment requests. Please wait a moment." },
