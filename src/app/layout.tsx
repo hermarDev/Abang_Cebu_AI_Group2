@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
@@ -33,11 +34,12 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const supabaseOrigin = (() => {
     try { return process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : null; }
     catch { return null; }
@@ -49,7 +51,7 @@ export default function RootLayout({
         <link rel="preload" href="/styles/osm.json" as="fetch" crossOrigin="anonymous" />
         <link rel="preload" href="/maplibre-gl/maplibre-gl-worker.mjs" as="worker" crossOrigin="anonymous" />
         {supabaseOrigin && <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />}
-        <script dangerouslySetInnerHTML={{ __html: `(() => {
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: `(() => {
           let theme;
           try { theme = localStorage.getItem("abangcebu-theme"); } catch {}
           if (theme !== "light" && theme !== "dark") {

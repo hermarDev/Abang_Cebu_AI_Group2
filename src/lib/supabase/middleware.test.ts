@@ -21,6 +21,30 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe("report-only CSP", () => {
+  it.each(["", "sb-test-auth-token=session"])("forwards a fresh nonce with cookie header %j", async (cookie) => {
+    const sendRequest = () => middleware(new NextRequest("https://example.test/support", {
+      headers: {
+        cookie,
+        "x-nonce": "client-nonce",
+        "Content-Security-Policy": "script-src 'nonce-client-nonce'",
+        "Content-Security-Policy-Report-Only": "script-src *",
+      },
+    }));
+
+    const first = await sendRequest();
+    const second = await sendRequest();
+    const nonce = first.headers.get("x-middleware-request-x-nonce");
+    expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(second.headers.get("x-middleware-request-x-nonce")).not.toBe(nonce);
+    const policy = `script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'`;
+    expect(first.headers.get("Content-Security-Policy-Report-Only")).toBe(policy);
+    expect(first.headers.get("x-middleware-request-content-security-policy-report-only")).toBe(policy);
+    expect(first.headers.get("x-middleware-request-content-security-policy")).toBeNull();
+    expect(first.headers.get("Content-Security-Policy")).toBeNull();
+  });
+});
+
 describe("workspace routing", () => {
   it.each(["/", "/map", "/login", "/register"])("prevents shared caching of guest %s", async (path) => {
     const response = await middleware(new NextRequest(`https://example.test${path}`));
