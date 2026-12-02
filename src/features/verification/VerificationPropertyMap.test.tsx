@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { refreshPendingVerificationMap, VerificationMapCard, VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
+import { refreshPendingVerificationMap, SelectedPropertyPreview, VerificationMapCard, VerificationMapList, VerificationPropertyMap } from "./VerificationPropertyMap";
 import type { VerificationQueueItem } from "./VerificationQueue";
 
 const { getUserMock, fromMock, redirectMock, notFoundMock } = vi.hoisted(() => ({
@@ -18,6 +18,31 @@ vi.mock("@/features/notifications/NotificationBell", () => ({ NotificationBell: 
 vi.mock("@/components/ui/AccountMenu", () => ({ AccountMenu: () => null }));
 vi.mock("@/features/map/AppearanceControls", () => ({ AppearanceControls: () => null }));
 vi.mock("@/features/map/useFinderTheme", () => ({ useFinderTheme: () => ({ preference: "system", resolvedTheme: "light", setPreference: () => {} }) }));
+
+const previewItem: VerificationQueueItem = {
+  id: "p2",
+  title: "Guadalupe House",
+  propertyType: "house",
+  description: "A two-bedroom home near V. Rama Avenue.",
+  streetAddress: "V. Rama Ave",
+  barangay: "Guadalupe",
+  city: "Cebu City",
+  latitude: 10.3157,
+  longitude: 123.88537,
+  coverPhotoUrl: "https://storage.local/house.jpg",
+  photoUrls: ["https://storage.local/house.jpg", "https://storage.local/kitchen.jpg"],
+  monthlyRent: 12500,
+  landlordName: "Maria Silva",
+  landlordAvatarUrl: "https://storage.local/maria.jpg",
+  landlordBio: "Local property manager",
+  landlordPhone: "+63 917 123 4567",
+  submissionDraftId: "draft",
+  submissionExpectedRevision: 1,
+  submissionOperationId: "op",
+  submissionCreatedAt: "date",
+  reviewStatus: "pending",
+  fieldVerificationStatus: "pending_verification",
+};
 
 function findButton(node: ReactNode, label: string): ReactElement<{ onClick?: (event: { stopPropagation: () => void }) => void; children?: ReactNode }> | null {
   if (Array.isArray(node)) {
@@ -78,19 +103,22 @@ describe("verification map list", () => {
     expect(html).not.toContain("propertyId=abc");
   });
   it("renders property type and highlights the selected item in the list", () => {
-    const item: VerificationQueueItem = { id: "p1", title: "Sunny Boarding", propertyType: "boarding_house", streetAddress: "Gorordo Ave", city: "Cebu City", latitude: 10.33, longitude: 123.9, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
-    const html = renderToStaticMarkup(<VerificationMapList items={[item]} selectedId="p1" onSelect={() => {}} onOpenVerification={() => {}} />);
-    expect(html).toContain("Boarding house");
+    const html = renderToStaticMarkup(<VerificationMapList items={[previewItem]} selectedId="p2" onSelect={() => {}} onOpenVerification={() => {}} />);
+    expect(html).toContain("House");
+    expect(html).toContain('src="https://storage.local/house.jpg"');
+    expect(html).toContain("Maria Silva");
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain("https://www.google.com/maps/dir/?api=1&amp;destination=10.33%2C123.9");
+    expect(html).toContain("https://www.google.com/maps/dir/?api=1&amp;destination=10.3157%2C123.88537");
   });
   it("renders a verification map card with property details and modal action", () => {
-    const item: VerificationQueueItem = { id: "p2", title: "Guadalupe House", propertyType: "house", streetAddress: "V. Rama Ave", barangay: "Guadalupe", city: "Cebu City", landlordName: "Maria", latitude: 10.3157, longitude: 123.88537, submissionDraftId: "draft", submissionExpectedRevision: 1, submissionOperationId: "op", submissionCreatedAt: "date", reviewStatus: "pending", fieldVerificationStatus: "pending_verification" };
-    const html = renderToStaticMarkup(<VerificationMapCard item={item} coLocatedCount={3} onClose={() => {}} onOpenVerification={() => {}} />);
+    const html = renderToStaticMarkup(<VerificationMapCard item={previewItem} coLocatedCount={3} onClose={() => {}} onOpenVerification={() => {}} />);
     expect(html).toContain("House");
     expect(html).toContain("Guadalupe House");
     expect(html).toContain("V. Rama Ave, Guadalupe, Cebu City");
-    expect(html).toContain("Landlord: Maria");
+    expect(html).toContain('src="https://storage.local/house.jpg"');
+    expect(html).toContain('src="https://storage.local/maria.jpg"');
+    expect(html).toContain("Maria Silva");
+    expect(html).toContain('href="tel:+639171234567"');
     expect(html).toContain("1 of 3 at this pin");
     expect(html).toContain("Open verification</button>");
     expect(html).not.toContain("propertyId=p2");
@@ -143,5 +171,36 @@ describe("verification map list", () => {
     expect(setError).toHaveBeenCalledWith(null);
     expect(setItems).toHaveBeenCalledWith(null);
     expect(setReload.mock.calls[0][0](6)).toBe(7);
+  });
+});
+
+describe("selected property preview", () => {
+  it("renders the photo strip with dialog triggers, property details, and landlord contact", () => {
+    const html = renderToStaticMarkup(<SelectedPropertyPreview item={previewItem} onOpenVerification={() => {}} />);
+    expect(html).toContain('aria-label="Selected property preview"');
+    expect(html).toContain('aria-label="View photo 1 of 2" aria-haspopup="dialog"');
+    expect(html).toContain('aria-label="View photo 2 of 2" aria-haspopup="dialog"');
+    expect(html).toContain('src="https://storage.local/kitchen.jpg"');
+    expect(html).toContain("₱12,500 / mo");
+    expect(html).toContain("A two-bedroom home near V. Rama Avenue.");
+    expect(html).toContain("V. Rama Ave, Guadalupe, Cebu City");
+    expect(html).toContain("10.31570, 123.88537");
+    expect(html).toContain('src="https://storage.local/maria.jpg"');
+    expect(html).toContain("Local property manager");
+    expect(html).toContain('href="tel:+639171234567"');
+    expect(html).toContain("Call +63 917 123 4567");
+    expect(html).toContain("Open verification");
+    expect(html).toContain("Directions (opens Google Maps)");
+  });
+
+  it("shows clear fallbacks for missing media, phone, and coordinates", () => {
+    const item = { ...previewItem, photoUrls: undefined, landlordAvatarUrl: null, landlordPhone: null, latitude: null };
+    const html = renderToStaticMarkup(<SelectedPropertyPreview item={item} onOpenVerification={() => {}} />);
+    expect(html).toContain("No photos uploaded");
+    expect(html).toContain("No phone on file");
+    expect(html).toContain(">MS</div>");
+    expect(html).toContain("Location unavailable");
+    expect(html).not.toContain("tel:");
+    expect(html).not.toContain("Directions");
   });
 });

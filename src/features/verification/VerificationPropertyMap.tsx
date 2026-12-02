@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, Popup, setWorkerUrl } from "maplibre-gl";
+import { Building2, UserRound, X } from "lucide-react";
 import { METRO_CEBU_CENTER } from "@/components/map/map-geometry";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { isSafeMediaUrl, MediaPreviewModal } from "@/components/ui/MediaPreviewModal";
+import { formatPrice } from "@/features/rentals/search";
 import { loadPendingVerificationMap, mapCoordinates } from "./verification-map-data";
 import { VerificationActionModal, type VerificationQueueItem } from "./VerificationActionModal";
 import styles from "./VerificationPropertyMap.module.css";
@@ -12,6 +17,10 @@ setWorkerUrl("/maplibre-gl/maplibre-gl-worker.mjs");
 
 const directionsHref = (coords: [number, number]) => `https://www.google.com/maps/dir/?api=1&destination=${coords[1]}%2C${coords[0]}`;
 const address = (item: VerificationQueueItem) => [item.streetAddress, item.barangay, item.city].filter(Boolean).join(", ");
+const coordinateLabel = (coords: [number, number] | null) =>
+  coords ? `${coords[1].toFixed(5)}, ${coords[0].toFixed(5)}` : "Location unavailable";
+const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const propertyTypeBadge = "w-fit rounded-md bg-action/15 px-2 py-0.5 text-xs font-medium text-action";
 
 const PROPERTY_TYPE_LABELS: Record<string, string> = {
   bedspace: "Bedspace",
@@ -28,6 +37,38 @@ export function formatPropertyType(value: string | null | undefined): string {
   if (!value) return "Property";
   const key = value.trim().toLowerCase();
   return PROPERTY_TYPE_LABELS[key] ?? key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
+function PropertyThumbnail({ url, className }: { url?: string | null; className: string }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  return (
+    <span className={`grid shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground ${className}`}>
+      {url && isSafeMediaUrl(url) && url !== failedUrl ? (
+        // Signed media URLs are loaded directly from storage.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt="" loading="lazy" className="size-full object-cover" onError={() => setFailedUrl(url)} />
+      ) : (
+        <Building2 className="size-5" aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
+function LandlordAvatar({ item, className }: { item: VerificationQueueItem; className: string }) {
+  const initials = item.landlordName?.trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join("");
+  const url = item.landlordAvatarUrl;
+  return (
+    <Avatar key={url} className={className} aria-hidden="true">
+      {url && isSafeMediaUrl(url) && <AvatarImage src={url} />}
+      <AvatarFallback>{initials || <UserRound className="size-4" />}</AvatarFallback>
+    </Avatar>
+  );
+}
+
+function landlordPhone(item: VerificationQueueItem) {
+  const label = item.landlordPhone?.trim();
+  const number = label?.replace(/[\s().-]/g, "");
+  return label && number && /^\+?\d+$/.test(number) ? { label, href: `tel:${number}` } : null;
 }
 
 const coordKey = (coords: [number, number]) => `${coords[0].toFixed(5)},${coords[1].toFixed(5)}`;
@@ -77,14 +118,16 @@ export function VerificationMapCard({
   onOpenVerification: (item: VerificationQueueItem) => void;
 }) {
   const coords = mapCoordinates(item);
+  const phone = landlordPhone(item);
   return (
     <div className="grid gap-2 text-card-foreground">
+      <PropertyThumbnail url={item.coverPhotoUrl} className="h-28 w-full" />
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-md bg-action/15 px-2 py-0.5 text-xs font-semibold text-action">
+          <span className={propertyTypeBadge}>
             {formatPropertyType(item.propertyType)}
           </span>
-          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-400">
             Pending verification
           </span>
         </div>
@@ -95,14 +138,27 @@ export function VerificationMapCard({
             aria-label="Close property card"
             className="flex size-7 shrink-0 items-center justify-center rounded-md text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            ×
+            <X className="size-4" aria-hidden="true" />
           </button>
         )}
       </div>
-      <h3 className="m-0 text-sm font-semibold leading-snug">{item.title || "Untitled property"}</h3>
-      <p className="m-0 text-xs text-muted-foreground">{address(item) || "Address unavailable"}</p>
-      {item.landlordName && (
-        <p className="m-0 text-xs text-muted-foreground">Landlord: {item.landlordName}</p>
+      <h3 className="m-0 wrap-anywhere text-sm font-semibold leading-snug">{item.title || "Untitled property"}</h3>
+      <p className="m-0 wrap-anywhere text-xs text-muted-foreground">{address(item) || "Address unavailable"}</p>
+      {item.monthlyRent != null && (
+        <p className="m-0 text-xs font-semibold tabular-nums">{formatPrice(item.monthlyRent)} / mo</p>
+      )}
+      {(item.landlordName || item.landlordAvatarUrl || phone) && (
+        <div className="flex items-center gap-2">
+          <LandlordAvatar item={item} className="size-8" />
+          <div className="min-w-0 text-xs">
+            <p className="m-0 wrap-anywhere font-medium">{item.landlordName || "Landlord"}</p>
+            {phone && (
+              <a href={phone.href} aria-label={`Call ${phone.label}`} className={`text-action underline underline-offset-2 ${focusRing}`}>
+                {phone.label}
+              </a>
+            )}
+          </div>
+        </div>
       )}
       {coLocatedCount > 1 && (
         <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
@@ -166,12 +222,16 @@ export function VerificationMapList({ items, selectedId, onSelect, onOpenVerific
             key={item.id}
             className={`rounded-xl border p-3 transition-colors ${selected ? "border-action bg-action/5" : "border-border bg-card"}`}
           >
-            <button type="button" aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect(item.id); }} className={`min-h-11 w-full rounded-lg px-2 py-1.5 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${selected ? "bg-action/10 text-action" : ""}`}>
-              <span className="mb-1 block text-xs font-medium text-muted-foreground">{formatPropertyType(item.propertyType)}</span>
-              {item.title || "Untitled property"}
+            <button type="button" aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect(item.id); }} className={`flex w-full items-start gap-3 rounded-lg p-2 text-left ${focusRing} ${selected ? "bg-action/10" : "hover:bg-muted/60"}`}>
+              <PropertyThumbnail url={item.coverPhotoUrl} className="size-14" />
+              <span className="grid min-w-0 gap-0.5">
+                <span className="text-xs font-medium text-muted-foreground">{formatPropertyType(item.propertyType)}</span>
+                <span className={`wrap-anywhere font-semibold ${selected ? "text-action" : ""}`}>{item.title || "Untitled property"}</span>
+                <span className="wrap-anywhere text-xs text-muted-foreground">{address(item) || "Address unavailable"}</span>
+                {item.landlordName && <span className="wrap-anywhere text-xs text-muted-foreground">{item.landlordName}</span>}
+              </span>
             </button>
-            <p className="m-0 px-2 text-sm text-muted-foreground">{address(item) || "Address unavailable"}</p>
-            <p className="m-0 px-2 text-xs text-muted-foreground">{coords ? `${coords[1].toFixed(5)}, ${coords[0].toFixed(5)}` : "Location unavailable"}</p>
+            <p className="m-0 px-2 text-xs tabular-nums text-muted-foreground">{coordinateLabel(coords)}</p>
             <button type="button" onClick={(e) => { e.stopPropagation(); onOpenVerification(item); }} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-action hover:bg-action/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Open verification
             </button>
@@ -184,6 +244,87 @@ export function VerificationMapList({ items, selectedId, onSelect, onOpenVerific
         );
       })}
     </ul>
+  );
+}
+
+export function SelectedPropertyPreview({
+  item,
+  onOpenVerification,
+}: {
+  item: VerificationQueueItem;
+  onOpenVerification: (item: VerificationQueueItem) => void;
+}) {
+  const [activePhoto, setActivePhoto] = useState<{ url: string; title: string } | null>(null);
+  const title = item.title || "Untitled property";
+  const coords = mapCoordinates(item);
+  const phone = landlordPhone(item);
+  const photos = item.photoUrls?.filter(isSafeMediaUrl) ?? [];
+
+  return (
+    <section aria-label="Selected property preview" className="grid min-w-0 gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground">
+      <div className="grid gap-1">
+        <span className={propertyTypeBadge}>{formatPropertyType(item.propertyType)}</span>
+        <h2 className="m-0 wrap-anywhere text-base font-semibold">{title}</h2>
+        {item.monthlyRent != null && (
+          <p className="m-0 text-sm font-semibold tabular-nums">{formatPrice(item.monthlyRent)} / mo</p>
+        )}
+      </div>
+      {photos.length > 0 ? (
+        <ul aria-label="Property photos" className="-mx-1 -my-1 flex min-w-0 list-none gap-2 overflow-x-auto p-1">
+          {photos.map((url, index) => {
+            const photoTitle = `${title} — photo ${index + 1}`;
+            return (
+              <li key={url} className="shrink-0">
+                <button type="button" aria-label={`View photo ${index + 1} of ${photos.length}`} aria-haspopup="dialog"
+                  onClick={() => setActivePhoto({ url, title: photoTitle })}
+                  className={`block rounded-lg ${focusRing}`}>
+                  <PropertyThumbnail url={url} className="h-16 w-24" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="m-0 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">No photos uploaded</p>
+      )}
+      <div className="grid gap-1 text-sm">
+        {item.description && <p className="m-0 line-clamp-3 wrap-anywhere">{item.description}</p>}
+        <p className="m-0 wrap-anywhere text-muted-foreground">{address(item) || "Address unavailable"}</p>
+        <p className="m-0 text-xs tabular-nums text-muted-foreground">{coordinateLabel(coords)}</p>
+      </div>
+      <div className="grid gap-2 border-t border-border pt-4">
+        <div className="flex items-center gap-3">
+          <LandlordAvatar item={item} className="size-10" />
+          <div className="min-w-0">
+            <h3 className="m-0 wrap-anywhere text-sm font-semibold">{item.landlordName || "Name unavailable"}</h3>
+            <p className="m-0 text-xs text-muted-foreground">Landlord</p>
+          </div>
+        </div>
+        {item.landlordBio && <p className="m-0 line-clamp-3 wrap-anywhere text-sm text-muted-foreground">{item.landlordBio}</p>}
+        {phone ? (
+          <a href={phone.href} className={`inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm font-semibold text-action hover:bg-muted ${focusRing}`}>
+            Call {phone.label}
+          </a>
+        ) : (
+          <p className="m-0 text-sm text-muted-foreground">No phone on file</p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-4">
+        <Button type="button" onClick={() => onOpenVerification(item)}>Open verification</Button>
+        {coords && (
+          <a href={directionsHref(coords)} target="_blank" rel="noopener noreferrer"
+            className={`inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-2 ${focusRing}`}>
+            Directions (opens Google Maps)
+          </a>
+        )}
+      </div>
+      <MediaPreviewModal
+        open={activePhoto !== null}
+        url={activePhoto?.url ?? null}
+        title={activePhoto?.title ?? "Property photo"}
+        onClose={() => setActivePhoto(null)}
+      />
+    </section>
   );
 }
 
@@ -354,8 +495,10 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
       return () => { active = false; };
     }
 
+    // Place the pin low enough to leave room for its popup above it.
     map.flyTo({
       center: selectedCoords,
+      offset: [0, Math.max(0, map.getContainer().clientHeight / 2 - 44)],
       zoom: Math.max(map.getZoom(), 15),
       duration: 450,
     });
@@ -367,6 +510,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
     }
 
     const popup = new Popup({
+      anchor: "bottom",
       offset: 22,
       maxWidth: "none",
       closeButton: false,
@@ -407,7 +551,7 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
         <div ref={containerRef} className="h-[50dvh] min-h-80 w-full touch-pan-y lg:h-[70dvh]" role="region" aria-label="Pending properties map" />
         {selectedItem && !selectedCoords && (
           <div role="status" className="absolute top-3 left-3 z-10 rounded-xl border border-border bg-card/95 px-3 py-2 text-xs text-card-foreground shadow-md backdrop-blur">
-            <strong>{selectedItem.title || "Selected property"}</strong> has no map coordinates. Use &ldquo;Open verification&rdquo; in the list.
+            <strong>{selectedItem.title || "Selected property"}</strong> has no map coordinates.
           </div>
         )}
         {popupTarget && selectedItem && createPortal(
@@ -422,28 +566,33 @@ export function VerificationPropertyMap({ userId }: { userId: string }) {
           popupTarget,
         )}
       </div>
-      <details open className="min-w-0 lg:max-h-[70dvh] lg:overflow-y-auto">
-        <summary className="flex min-h-11 cursor-pointer items-center font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Pending properties</summary>
-        <section aria-label="Pending properties" className="grid content-start gap-3">
-          <button type="button" onClick={refreshPendingMap} className="min-h-11 justify-self-start rounded-lg px-2 font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Refresh properties</button>
-          {error ? (
-            <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
-              {error} Some pending properties may be missing.
-              <button type="button" onClick={() => { setItems(null); setReload((n) => n + 1); }} className="ml-2 min-h-11 font-semibold underline">Retry</button>
-            </div>
-          ) : items === null ? (
-            <p role="status" className="m-0 text-sm text-muted-foreground">Loading pending properties…</p>
-          ) : items.length === 0 ? (
-            <p className="m-0 text-sm text-muted-foreground">No properties are pending verification.</p>
-          ) : (
-            <>
-              <p role="status" className="m-0 text-sm text-muted-foreground">{items.length} pending. List is loaded in pages and may change; refresh to update.</p>
-              {tileError && <p role="status" className="m-0 text-sm text-muted-foreground">Map tiles are unavailable. Use the list.</p>}
-              <VerificationMapList items={items} selectedId={selectedId} onSelect={selectProperty} onOpenVerification={setActiveItem} />
-            </>
-          )}
-        </section>
-      </details>
+      <div className="min-w-0 lg:max-h-[70dvh] lg:overflow-y-auto">
+        {selectedItem && (
+          <SelectedPropertyPreview key={selectedItem.id} item={selectedItem} onOpenVerification={setActiveItem} />
+        )}
+        <details open className={selectedItem ? "mt-4" : undefined}>
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Pending properties</summary>
+          <section aria-label="Pending properties" className="grid content-start gap-3">
+            <button type="button" onClick={refreshPendingMap} className="min-h-11 justify-self-start rounded-lg px-2 font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Refresh properties</button>
+            {error ? (
+              <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
+                {error} Some pending properties may be missing.
+                <button type="button" onClick={() => { setItems(null); setReload((n) => n + 1); }} className="ml-2 min-h-11 font-semibold underline">Retry</button>
+              </div>
+            ) : items === null ? (
+              <p role="status" className="m-0 text-sm text-muted-foreground">Loading pending properties…</p>
+            ) : items.length === 0 ? (
+              <p className="m-0 text-sm text-muted-foreground">No properties are pending verification.</p>
+            ) : (
+              <>
+                <p role="status" className="m-0 text-sm text-muted-foreground">{items.length} pending. List is loaded in pages and may change; refresh to update.</p>
+                {tileError && <p role="status" className="m-0 text-sm text-muted-foreground">Map tiles are unavailable. Use the list.</p>}
+                <VerificationMapList items={items} selectedId={selectedId} onSelect={selectProperty} onOpenVerification={setActiveItem} />
+              </>
+            )}
+          </section>
+        </details>
+      </div>
       <VerificationActionModal
         key={activeItem?.id ?? "closed"}
         userId={userId}
