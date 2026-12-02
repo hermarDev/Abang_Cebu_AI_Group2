@@ -28,8 +28,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/landlord/messages",
 }));
 vi.mock("@/features/messages/MessagingInbox", () => ({
-  MessagingInbox: ({ userId, userRole, initialThreadId }: { userId: string; userRole: string; initialThreadId?: string | null }) => (
-    <div data-testid="messaging-inbox" data-user-id={userId} data-role={userRole} data-thread={initialThreadId ?? ""} />
+  MessagingInbox: ({ userId, userRole, initialThreadId, userName, userAvatarUrl }: import("@/features/messages/MessagingInbox").MessagingInboxProps) => (
+    <div data-testid="messaging-inbox" data-user-id={userId} data-role={userRole} data-thread={initialThreadId ?? ""} data-sender={userName} data-avatar={userAvatarUrl ?? ""} />
   ),
 }));
 import LandlordMessagesPage from "./page";
@@ -78,6 +78,7 @@ describe("LandlordMessagesPage", () => {
     expect(html).toContain('data-testid="messaging-inbox"');
     expect(html).toContain('data-user-id="landlord-1"');
     expect(html).toContain('data-role="landlord"');
+    expect(html).toContain('data-sender="Test Landlord" data-avatar="https://example.com/avatar.jpg"');
   });
 
   it("passes thread param to MessagingInbox when provided", async () => {

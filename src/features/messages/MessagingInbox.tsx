@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -37,6 +37,7 @@ import {
   Marker,
   MarkerContent,
   Message,
+  MessageAvatar,
   MessageContent,
   MessagePreviewContent,
   MessageScroller,
@@ -104,6 +105,8 @@ export function handleRealtimeMessageInsert(
 export type MessagingInboxProps = {
   userId: string;
   userRole: "renter" | "landlord";
+  userName?: string | null;
+  userAvatarUrl?: string | null;
   initialThreadId?: string | null;
   initialListingId?: string | null;
   initialListing?: RentalResult | null;
@@ -336,6 +339,8 @@ export function MessagingInbox(props: MessagingInboxProps) {
 function MessagingInboxInner({
   userId,
   userRole,
+  userName = null,
+  userAvatarUrl = null,
   initialThreadId = null,
   initialListingId = null,
   initialListing = null,
@@ -344,6 +349,7 @@ function MessagingInboxInner({
   outboxes,
   retain,
 }: MessagingInboxProps & Retained & { retain: Retain }) {
+  const sender = useMemo(() => ({ fullName: userName, avatarUrl: userAvatarUrl }), [userName, userAvatarUrl]);
   const [tab, setTab] = useState<"active" | "archived">("active");
   const [searchQuery, setSearchQuery] = useState("");
   const [threads, setThreads] = useState<RentalThreadSummary[]>(initialThreads ?? []);
@@ -1041,7 +1047,10 @@ function MessagingInboxInner({
       next &&
       next.senderId === current.senderId &&
       isSameDay(new Date(current.createdAt), new Date(next.createdAt));
-    const showAvatar = !isMine && !isNextSameSender;
+    const hasSameDayOutbox =
+      isMine && !next && outbox.length > 0 &&
+      isSameDay(new Date(current.createdAt), new Date(outbox[0].createdAt));
+    const showAvatar = !isNextSameSender && !hasSameDayOutbox;
 
     messageElements.push(
       <MessageItem
@@ -1049,6 +1058,7 @@ function MessagingInboxInner({
         message={current}
         mine={isMine}
         counterpart={thread?.counterpart}
+        sender={isMine ? sender : undefined}
         showAvatar={showAvatar}
         onReport={handleReportMessage}
         onReply={startReply}
@@ -1454,7 +1464,7 @@ function MessagingInboxInner({
                 ) : (
                   <ol className="grid gap-2 list-none p-0 m-0">
                     {messageElements}
-                    {outbox.map((o) => (
+                    {outbox.map((o, index) => (
                       <Message key={o.operationId} mine>
                         <MessageContent mine>
                           <BubbleGroup>
@@ -1531,6 +1541,16 @@ function MessagingInboxInner({
                             </Bubble>
                           </BubbleGroup>
                         </MessageContent>
+                        {index === outbox.length - 1 ? (
+                          <MessageAvatar>
+                            <Avatar className="size-7">
+                              <AvatarImage src={userAvatarUrl ?? undefined} alt={userName ?? ""} />
+                              <AvatarFallback className="text-[0.65rem]">{getInitials(userName ?? "You")}</AvatarFallback>
+                            </Avatar>
+                          </MessageAvatar>
+                        ) : (
+                          <div className="size-7 shrink-0" aria-hidden="true" />
+                        )}
                       </Message>
                     ))}
                   </ol>

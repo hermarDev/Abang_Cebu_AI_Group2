@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { redirect } from "next/navigation";
 import type { RentalResult } from "@/contracts/preview";
 import { loadProfile } from "@/lib/supabase/profile";
+import { signProfileAvatar } from "@/lib/profile-avatar";
 import { createPublicClient } from "@/lib/supabase/server";
 import { MessagingInbox } from "@/features/messages/MessagingInbox";
 import { loadPublicRentals } from "@/server/rentals/public-rentals";
@@ -28,6 +29,7 @@ export default async function MessagesPage(props?: { searchParams?: Promise<{ th
   if (profile.role === "admin") redirect("/admin/dashboard");
   if (profile.role === "verification_officer") redirect("/verification/dashboard");
   if (profile.role === "customer_support") redirect("/support-desk/dashboard");
+  const avatarUrlPromise = profile.avatar_url ? signProfileAvatar(user.id, profile.avatar_url) : null;
   const sp = await searchParams;
   const thread = sp?.thread;
   const listing = sp?.listing;
@@ -45,6 +47,7 @@ export default async function MessagesPage(props?: { searchParams?: Promise<{ th
       // The inbox can retry the public lookup on the client.
     }
   }
+  const avatarUrl = await avatarUrlPromise;
   const link = "inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
   return <main className="flex h-[100dvh] flex-col bg-background text-foreground">
@@ -55,6 +58,6 @@ export default async function MessagesPage(props?: { searchParams?: Promise<{ th
       <h1 className="text-base font-semibold text-foreground">Messages</h1>
       <div className="flex flex-1 items-center justify-end" aria-hidden="true" />
     </header>
-    <div className="min-h-0 flex-1 p-0 sm:p-4 lg:p-6"><MessagingInbox userId={user.id} userRole="renter" initialThreadId={initialThreadId} initialListingId={initialListingId} initialListing={initialListing} /></div>
+    <div className="min-h-0 flex-1 p-0 sm:p-4 lg:p-6"><MessagingInbox userId={user.id} userRole="renter" userName={profile.full_name?.trim() || "You"} userAvatarUrl={avatarUrl} initialThreadId={initialThreadId} initialListingId={initialListingId} initialListing={initialListing} /></div>
   </main>;
 }

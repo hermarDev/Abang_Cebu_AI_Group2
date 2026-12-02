@@ -70,6 +70,7 @@ export const MessageItem = memo(function MessageItem({
   onJumpToMessage,
   onPhotoClick,
   counterpart,
+  sender,
   showAvatar = true,
 }: {
   message: RentalMessageItem;
@@ -79,6 +80,7 @@ export const MessageItem = memo(function MessageItem({
   onJumpToMessage?: (id: string) => void;
   onPhotoClick?: (url: string) => void;
   counterpart?: { fullName: string | null; avatarUrl: string | null } | null;
+  sender?: { fullName: string | null; avatarUrl: string | null } | null;
   showAvatar?: boolean;
 }) {
   const [swipeOffset, setSwipeOffset] = useState(0);
@@ -195,7 +197,7 @@ export const MessageItem = memo(function MessageItem({
                 {m.body && <BubbleContent>{m.body}</BubbleContent>}
               </Bubble>
             </div>
-            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <div className={`flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity${mine ? " order-first" : ""}`}>
               {onReply && (
                 <Button
                   variant="ghost"
@@ -228,6 +230,15 @@ export const MessageItem = memo(function MessageItem({
           </time>
         </MessageFooter>
       </MessageContent>
+      {mine && showAvatar && (
+        <MessageAvatar>
+          <Avatar className="size-7">
+            <AvatarImage src={sender?.avatarUrl ?? undefined} alt={sender?.fullName ?? ""} />
+            <AvatarFallback className="text-[0.65rem]">{getInitials(sender?.fullName ?? "You")}</AvatarFallback>
+          </Avatar>
+        </MessageAvatar>
+      )}
+      {mine && !showAvatar && <div className="size-7 shrink-0" aria-hidden="true" />}
     </Message>
   );
 });
