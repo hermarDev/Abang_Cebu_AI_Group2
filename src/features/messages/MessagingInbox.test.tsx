@@ -298,6 +298,30 @@ describe("MessageItem reply and attachments UI", () => {
   });
 });
 
+describe("outgoing message avatar", () => {
+  const message: RentalMessageItem = {
+    id: "outgoing", conversationId: "t1", senderId: "u1", operationId: "o", body: "My message", createdAt: "2026-11-09T00:00:00Z",
+  };
+  const renderOutgoing = (props: Partial<React.ComponentProps<typeof MessageItem>> = {}) =>
+    renderToStaticMarkup(<MessageItem message={message} mine onReport={() => {}} {...props} />);
+
+  it("renders the sender image and initials after the outgoing bubble", () => {
+    const html = renderOutgoing({ sender: { fullName: "Test Renter", avatarUrl: "https://example.com/avatar.png" } });
+    expect(html).toMatch(/My message.*<img[^>]+src="https:\/\/example\.com\/avatar\.png"[^>]+alt="Test Renter"/);
+    expect(html).toContain(">TR</div>");
+  });
+
+  it("falls back to You initials when sender details are missing", () => {
+    expect(renderOutgoing()).toContain(">YO</div>");
+  });
+
+  it("reserves right-side space when the group avatar is hidden", () => {
+    const html = renderOutgoing({ showAvatar: false });
+    expect(html).toMatch(/My message.*<div class="size-7 shrink-0" aria-hidden="true"><\/div><\/li>/);
+    expect(html).not.toContain(">YO</div>");
+  });
+});
+
 describe("handleRealtimeMessageInsert", () => {
   it("dispatches update when new message arrives in an inactive thread", () => {
     const onInactive = vi.fn();

@@ -37,6 +37,6 @@ export default async function LandlordMessagesPage(props?: { searchParams?: Prom
     }
   >
     <h1 className="sr-only">Messages</h1>
-    <div className="h-[calc(100dvh-8rem)] min-h-[28rem] lg:h-[calc(100dvh-8rem)]"><MessagingInbox userId={user.id} userRole="landlord" initialThreadId={initialThreadId} /></div>
+    <div className="h-[calc(100dvh-8rem)] min-h-[28rem] lg:h-[calc(100dvh-8rem)]"><MessagingInbox userId={user.id} userRole="landlord" userName={displayName} userAvatarUrl={avatarUrl} initialThreadId={initialThreadId} /></div>
   </LandlordWorkspaceLayout>;
 }

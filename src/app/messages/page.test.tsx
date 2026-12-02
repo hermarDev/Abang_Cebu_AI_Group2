@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
   createPublicClient: vi.fn(),
   loadPublicRentals: vi.fn(),
+  signAvatar: vi.fn(),
 }));
+vi.mock("@/lib/profile-avatar", () => ({ signProfileAvatar: mocks.signAvatar }));
 vi.mock("@/lib/supabase/server", () => ({
   createPublicClient: mocks.createPublicClient,
   createClient: async () => ({
@@ -16,8 +18,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/server/rentals/public-rentals", () => ({ loadPublicRentals: mocks.loadPublicRentals }));
 vi.mock("@/features/messages/MessagingInbox", () => ({
-  MessagingInbox: ({ initialListing }: { initialListing?: { title: string } | null }) =>
-    <div>{initialListing?.title ?? "No preloaded listing"}</div>,
+  MessagingInbox: ({ initialListing, userName, userAvatarUrl }: import("@/features/messages/MessagingInbox").MessagingInboxProps) =>
+    <div data-sender={userName} data-avatar={userAvatarUrl ?? ""}>{initialListing?.title ?? "No preloaded listing"}</div>,
 }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 import MessagesPage from "./page";
@@ -25,8 +27,24 @@ import MessagesPage from "./page";
 beforeEach(() => {
   mocks.createPublicClient.mockReset();
   mocks.loadPublicRentals.mockReset();
+  mocks.signAvatar.mockReset();
   mocks.profile.mockResolvedValue({ data: { role: "renter", is_suspended: false } });
   mocks.redirect.mockReset().mockImplementation((path: string) => { throw new Error(`redirect:${path}`); });
+});
+
+it("passes the trimmed renter name and signed avatar to the inbox", async () => {
+  mocks.profile.mockResolvedValue({ data: { role: "renter", is_suspended: false, full_name: "  Test Renter  ", avatar_url: "test-user/photo.png" } });
+  mocks.signAvatar.mockResolvedValue("https://example.com/signed-avatar.png");
+
+  const html = renderToStaticMarkup(await MessagesPage());
+  expect(mocks.signAvatar).toHaveBeenCalledWith("test-user", "test-user/photo.png");
+  expect(html).toContain('data-sender="Test Renter" data-avatar="https://example.com/signed-avatar.png"');
+});
+
+it("uses You when the renter profile has no name or avatar", async () => {
+  const html = renderToStaticMarkup(await MessagesPage());
+  expect(mocks.signAvatar).not.toHaveBeenCalled();
+  expect(html).toContain('data-sender="You" data-avatar=""');
 });
 
 it.each([
