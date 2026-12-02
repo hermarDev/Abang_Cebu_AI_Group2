@@ -47,7 +47,7 @@ DO $$
 DECLARE
   r1 uuid := 'a6000000-0000-4000-8000-000000000001'; l3 uuid := 'a6000000-0000-4000-8000-000000000003';
   p uuid := 'b6000000-0000-4000-8000-000000000001'; op1 uuid := 'e6000000-0000-4000-8000-000000000001';
-  r jsonb; r2 jsonb; r3 jsonb; n int; c public.rental_conversations%ROWTYPE;
+  r jsonb; r2 jsonb; r3 jsonb; d jsonb; n int; c public.rental_conversations%ROWTYPE;
 BEGIN
   r := public.send_initial_rental_inquiry(p, op1, '  Is it available?  ');
   IF (r->>'replayed')::boolean THEN RAISE EXCEPTION 'first send flagged replay'; END IF;
@@ -78,6 +78,20 @@ BEGIN
   r := public.send_initial_rental_inquiry('c6000000-0000-4000-8000-000000000001', 'e6000000-0000-4000-8000-000000000003', 'Listing hello');
   SELECT * INTO c FROM public.rental_conversations WHERE id = (r->>'conversationId')::uuid;
   IF c.listing_source <> 'listing' OR c.landlord_unread_count <> 1 THEN RAISE EXCEPTION 'bad listing conversation'; END IF;
+  d := public.get_rental_conversation_detail(c.id);
+  IF d->'thread'->'availableUnits' IS DISTINCT FROM '[]'::jsonb
+     OR d->'thread'->'agreement' IS DISTINCT FROM 'null'::jsonb
+     OR jsonb_array_length(d->'messages') IS DISTINCT FROM 1
+     OR d->'messages'->0->>'id' IS DISTINCT FROM r->>'messageId'
+     OR d->'messages'->0->>'body' IS DISTINCT FROM 'Listing hello' THEN
+    RAISE EXCEPTION 'bad listing conversation detail %', d;
+  END IF;
+  BEGIN
+    PERFORM public.set_rental_agreement_consent(c.id, gen_random_uuid());
+    RAISE EXCEPTION 'agreement accepted for a standalone listing';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    IF SQLERRM <> 'rental agreements are only supported for unit-managed properties' THEN RAISE; END IF;
+  END;
 
   -- 3b. Inquiry on pending property is allowed
   r := public.send_initial_rental_inquiry('b6000000-0000-4000-8000-000000000002', 'e6000000-0000-4000-8000-000000000004', 'Is pending property available?');

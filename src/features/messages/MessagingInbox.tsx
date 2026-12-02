@@ -54,6 +54,8 @@ import {
 import { MessagePhotoLightbox, StagedAttachmentsTray, type StagedAttachment } from "./MessageAttachmentPreviews";
 import { RentalAgreementControls } from "./RentalAgreementControls";
 import { PropertyDetailsSheetLazy } from "@/features/rentals/PropertyDetailsSheetLazy";
+import { formatPrice } from "@/features/rentals/search";
+import type { RentalResult } from "@/contracts/preview";
 import { notify } from "@/components/ui/AppToaster";
 import { submitInquiry } from "./ListingInquiryModal";
 import { dispatchMessagesUpdated } from "./useUnreadMessageCount";
@@ -104,6 +106,7 @@ export type MessagingInboxProps = {
   userRole: "renter" | "landlord";
   initialThreadId?: string | null;
   initialListingId?: string | null;
+  initialListing?: RentalResult | null;
   initialThreads?: RentalThreadSummary[];
 };
 
@@ -129,20 +132,28 @@ const NO_RETAINED: Retained = { drafts: {}, outboxes: {} };
 function ComposeMode({
   draft,
   setDraft,
+  listing,
+  listingLoading,
+  listingError,
   loading,
   error,
   onCancel,
   onSubmit,
 }: {
-  listingId: string;
   draft: string;
   setDraft: (v: string) => void;
+  listing: RentalResult | null;
+  listingLoading: boolean;
+  listingError: boolean;
   loading: boolean;
   error: string | null;
   onCancel: () => void;
   onSubmit: (e: React.FormEvent) => Promise<void>;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const photo = listing?.imageUrls?.[0];
+  const address = listing ? [...new Set([listing.address, listing.locality].filter(Boolean))].join(", ") : "";
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -181,19 +192,62 @@ function ComposeMode({
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 flex flex-col p-4 sm:p-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
         {error && (
           <div role="alert" className="mb-4 rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-sm text-destructive">
             {error}
           </div>
         )}
 
-        <form onSubmit={onSubmit} className="grid gap-4 flex-1">
-          <div className="relative flex flex-col items-center justify-center gap-2 rounded-2xl border border-border/70 bg-muted/30 p-6 text-center text-muted-foreground">
-            <MessageSquare size={32} aria-hidden="true" className="text-action/50" />
-            <p className="text-sm">Start your conversation</p>
-            <p className="text-xs">Your message will create a new conversation with the landlord</p>
-          </div>
+        <form onSubmit={onSubmit} className="grid gap-4">
+          {listing ? (
+            <div className="grid gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+              <div className="flex min-w-0 gap-3">
+                <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+                  {photo ? (
+                    <Image src={photo} alt="" width={64} height={64} unoptimized className="size-full object-cover" />
+                  ) : <Home size={24} aria-hidden="true" />}
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h2 className="wrap-anywhere font-semibold text-foreground">{listing.title}</h2>
+                  <p className="text-sm font-semibold text-action">{formatPrice(listing.price)}/month</p>
+                  {address && <p className="wrap-anywhere text-xs text-muted-foreground">{address}</p>}
+                  <p className="text-xs text-muted-foreground">
+                    <span className="capitalize">{(listing.propertyType ?? listing.type).replaceAll("_", " ")}</span>
+                    {listing.totalUnitsCount != null && (
+                      <> · {listing.availableUnitsCount ?? 0} of {listing.totalUnitsCount} units available</>
+                    )}
+                  </p>
+                  <Badge variant={listing.available ? "default" : "secondary"}>
+                    {listing.available ? "Published · Available" : "Listing no longer available"}
+                  </Badge>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" type="button" onClick={() => setDetailsOpen(true)}>
+                  View property details <ChevronRight size={16} aria-hidden="true" />
+                </Button>
+                <Link href={`/?selected=${encodeURIComponent(listing.id)}`} className={`inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-action hover:underline ${focusRing}`}>Map</Link>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-2 rounded-2xl border border-border bg-card p-3 sm:p-4">
+              <p className="text-sm font-semibold">Start your conversation</p>
+              {listingLoading ? (
+                <div className="flex items-center gap-3" role="status" aria-label="Loading listing">
+                  <Skeleton className="size-16 shrink-0" />
+                  <div className="grid w-full max-w-48 gap-2">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-3 w-2/3" />
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {listingError ? "Couldn't load listing details." : "Listing no longer available"}
+                </p>
+              )}
+            </div>
+          )}
 
           <p className="text-xs text-muted-foreground">Send photos after starting the conversation.</p>
           <div className="flex items-end gap-2">
@@ -222,7 +276,7 @@ function ComposeMode({
               type="submit"
               size="sm"
               variant="primary"
-              disabled={loading || !draft.trim()}
+              disabled={loading || listingLoading || listing?.available === false || !draft.trim()}
               aria-label={loading ? "Sending message..." : "Send message"}
               className="size-10 min-h-10 shrink-0 rounded-full p-0 flex items-center justify-center bg-action text-action-foreground hover:bg-action-hover disabled:opacity-40 cursor-pointer"
             >
@@ -239,6 +293,9 @@ function ComposeMode({
           </div>
         </form>
       </div>
+      {detailsOpen && listing && (
+        <PropertyDetailsSheetLazy open onClose={() => setDetailsOpen(false)} rental={listing} />
+      )}
     </div>
   );
 }
@@ -281,6 +338,7 @@ function MessagingInboxInner({
   userRole,
   initialThreadId = null,
   initialListingId = null,
+  initialListing = null,
   initialThreads,
   drafts,
   outboxes,
@@ -304,6 +362,14 @@ function MessagingInboxInner({
 
   // Compose mode for new inquiry from listing
   const [composeListingId, setComposeListingId] = useState<string | null>(initialListingId);
+  const [listingLookup, setListingLookup] = useState<{ id: string; rental: RentalResult | null; failed: boolean } | null>(null);
+  const composeListing = initialListing?.id === composeListingId
+    ? initialListing
+    : listingLookup?.id === composeListingId ? listingLookup.rental : null;
+  const listingLoading = Boolean(composeListingId && !composeListing && listingLookup?.id !== composeListingId);
+  const existingComposeThreadId = composeListingId
+    ? threads.find((t) => t.listingId === composeListingId && !t.isArchived)?.id
+    : undefined;
   const [composeDraft, setComposeDraft] = useState("");
   const [composeLoading, setComposeLoading] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
@@ -603,14 +669,19 @@ function MessagingInboxInner({
     el.style.height = `${nextHeight}px`;
   }, [draft]);
 
-  const select = (id: string | null) => {
-    if (id === selectedRef.current) return;
+  const select = useCallback((id: string | null) => {
+    const changed = id !== selectedRef.current;
+    if (!changed && !composeListingId) return;
     // Exiting compose mode when selecting a thread
     if (composeListingId) {
       setComposeListingId(null);
       setComposeDraft("");
       setComposeError(null);
     }
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", id ? `?thread=${encodeURIComponent(id)}` : window.location.pathname);
+    }
+    if (!changed) return;
     generationRef.current++;
     olderLoaded.current = false;
     setDetail(null);
@@ -626,10 +697,33 @@ function MessagingInboxInner({
     setAgreementLoading(false);
     selectedRef.current = id;
     setSelectedId(id);
-    if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", id ? `?thread=${encodeURIComponent(id)}` : window.location.pathname);
+  }, [composeListingId]);
+
+  useEffect(() => {
+    if (!existingComposeThreadId) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) select(existingComposeThreadId);
+    });
+    return () => { active = false; };
+  }, [existingComposeThreadId, select]);
+
+  useEffect(() => {
+    if (!composeListingId || !listingLoading || existingComposeThreadId) return;
+    const controller = new AbortController();
+    async function loadListing(id: string) {
+      try {
+        const response = await fetch(`/api/rentals?id=${encodeURIComponent(id)}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Couldn't load listing details.");
+        const { rentals } = await response.json() as { rentals: RentalResult[] };
+        if (!controller.signal.aborted) setListingLookup({ id, rental: rentals[0] ?? null, failed: false });
+      } catch {
+        if (!controller.signal.aborted) setListingLookup({ id, rental: null, failed: true });
+      }
     }
-  };
+    void loadListing(composeListingId);
+    return () => controller.abort();
+  }, [composeListingId, existingComposeThreadId, listingLoading]);
 
   async function loadOlder() {
     if (!selectedId || !messages.length || loadingOlder) return;
@@ -850,7 +944,7 @@ function MessagingInboxInner({
 
   async function handleComposeSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!composeListingId) return;
+    if (!composeListingId || listingLoading || composeListing?.available === false) return;
     const body = composeDraft.trim();
     if (!body || body.length > MESSAGE_MAX || composeLoading) return;
 
@@ -862,13 +956,6 @@ function MessagingInboxInner({
       const conversationId = result.conversationId;
       if (!conversationId) throw new Error("No conversation ID returned");
 
-      setComposeListingId(null);
-      setComposeDraft("");
-      setComposeError(null);
-
-      if (typeof window !== "undefined") {
-        window.history.replaceState(null, "", `?thread=${encodeURIComponent(conversationId)}`);
-      }
       select(conversationId);
     } catch (err) {
       setComposeError(err instanceof Error ? err.message : "Couldn't send inquiry. Please try again.");
@@ -1097,7 +1184,7 @@ function MessagingInboxInner({
                         )}
                       </div>
                       <span className="grid min-w-0 gap-0.5">
-                        <span className="flex items-center gap-2">
+                        <span className="flex min-w-0 items-center gap-2">
                           <span className="truncate text-sm font-semibold">{t.listingTitle}</span>
                           {t.unreadCount > 0 && (
                             <>
@@ -1147,12 +1234,14 @@ function MessagingInboxInner({
       >
         {composeListingId ? (
           <ComposeMode
-            listingId={composeListingId}
             draft={composeDraft}
             setDraft={setComposeDraft}
+            listing={composeListing}
+            listingLoading={listingLoading}
+            listingError={listingLookup?.id === composeListingId && listingLookup.failed}
             loading={composeLoading}
             error={composeError}
-            onCancel={() => setComposeListingId(null)}
+            onCancel={() => select(null)}
             onSubmit={handleComposeSubmit}
           />
         ) : !selectedId || !thread ? (
@@ -1324,14 +1413,16 @@ function MessagingInboxInner({
                 </div>
               </div>
 
-              <RentalAgreementControls
-                thread={thread}
-                userRole={userRole}
-                selectedUnitId={selectedUnitId}
-                onSelectedUnitIdChange={setSelectedUnitId}
-                agreementLoading={agreementLoading}
-                onConsent={handleAgreementConsent}
-              />
+              {thread.listingSource !== "listing" && (!detailError || messages.length > 0) && (
+                <RentalAgreementControls
+                  thread={thread}
+                  userRole={userRole}
+                  selectedUnitId={selectedUnitId}
+                  onSelectedUnitIdChange={setSelectedUnitId}
+                  agreementLoading={agreementLoading}
+                  onConsent={handleAgreementConsent}
+                />
+              )}
             </header>
 
             <div className="relative flex-1 min-h-0 flex flex-col">

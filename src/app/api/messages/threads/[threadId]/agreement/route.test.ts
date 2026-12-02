@@ -75,6 +75,17 @@ describe("POST /api/messages/threads/[threadId]/agreement", () => {
     expect(resNoOp.status).toBe(400);
   });
 
+  it("returns a clear 400 when the thread is for a standalone listing", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "22023", message: "rental agreements are only supported for unit-managed properties" },
+    });
+
+    const res = await post({ operationId: opUuid });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Rental agreements are only supported for unit-managed properties." });
+  });
+
   it("handles withdrawal when agree is false", async () => {
     mocks.rpc.mockResolvedValue({ data: { agreementId: "ag-1", status: "cancelled", bothAgreed: false }, error: null });
     const res = await post({ operationId: opUuid, agree: false });

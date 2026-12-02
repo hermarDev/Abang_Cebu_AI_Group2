@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { RentalResult } from "@/contracts/preview";
 import { MessageItem, MessagingInbox, handleRealtimeMessageInsert } from "./MessagingInbox";
 import {
   composerBlockedReason,
@@ -20,6 +21,13 @@ const thread = (over: Partial<RentalThreadSummary> = {}): RentalThreadSummary =>
   canSend: true, lastMessagePreview: "Is it still available?", lastMessageAt: "2026-11-09T01:00:00Z", ...over,
 });
 const render = (props: Partial<React.ComponentProps<typeof MessagingInbox>> = {}) => renderToStaticMarkup(<MessagingInbox userId="u1" userRole="renter" {...props} />);
+const listing: RentalResult = {
+  id: "l1", title: "Studio in Cebu", address: "1 Mango Avenue", locality: "Cebu City",
+  imageUrls: ["https://example.com/studio.jpg"], price: 8500, type: "studio", propertyType: "studio",
+  available: true, availableUnitsCount: 1, totalUnitsCount: 2,
+  coordinates: [123.9, 10.3], basis: "room", amenities: [], description: "Furnished studio",
+  area: 25, tone: "sage", distanceMeters: null,
+};
 
 describe("MessagingInbox rendering", () => {
   it("opens the new inquiry composer when a listing is supplied", () => {
@@ -32,6 +40,25 @@ describe("MessagingInbox rendering", () => {
     const html = render({ initialListingId: "l1", initialThreads: [] });
     expect(html).not.toContain('aria-label="Attach photos"');
     expect(html).toContain("Send photos after starting the conversation");
+  });
+
+  it("shows preloaded listing context and details actions before sending", () => {
+    const html = render({ initialListingId: listing.id, initialListing: listing, initialThreads: [] });
+    for (const text of [listing.title, listing.address, listing.locality, "₱8,500", "/month", "1 of 2 units available", "Published · Available", "View property details", listing.imageUrls?.[0]]) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain('href="/?selected=l1"');
+    expect(html).not.toContain('aria-label="Loading listing"');
+  });
+
+  it("shows loading for a missing or mismatched preload and unavailable context for an unavailable listing", () => {
+    const loading = render({ initialListingId: "l2", initialListing: listing, initialThreads: [] });
+    expect(loading).toContain('aria-label="Loading listing"');
+    expect(loading).not.toContain(listing.title);
+
+    const unavailable = render({ initialListingId: listing.id, initialListing: { ...listing, available: false }, initialThreads: [] });
+    expect(unavailable).toContain("Listing no longer available");
+    expect(unavailable).toContain("View property details");
   });
 
   it("shows four thread skeletons while loading", () => {
@@ -139,6 +166,12 @@ describe("MessagingInbox rendering", () => {
     const html = render({ initialThreads: [agreedThread], initialThreadId: "t1", userRole: "renter" });
     expect(html).toContain("Rental Agreed");
     expect(html).toContain("Room 1 is now rented");
+  });
+
+  it("keeps chat available without agreement controls for a standalone listing", () => {
+    const html = render({ initialThreads: [thread({ listingSource: "listing" })], initialThreadId: "t1" });
+    expect(html).not.toContain("Rental Agreement");
+    expect(html).toContain('aria-label="Send message"');
   });
 
   it("renders the modern inline composer with send icon and helper text", () => {

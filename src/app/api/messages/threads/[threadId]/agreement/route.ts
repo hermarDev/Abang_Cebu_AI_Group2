@@ -47,6 +47,9 @@ export async function POST(request: Request, context: Context) {
     });
 
     if (error) {
+      if (error.code === "22023" && error.message === "rental agreements are only supported for unit-managed properties") {
+        return reply({ error: "Rental agreements are only supported for unit-managed properties." }, 400);
+      }
       return rpcFailure(error.code, { "42501": 403, "22023": 400, "40001": 409 }, error.message);
     }
 
