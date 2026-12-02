@@ -3,12 +3,15 @@ import { createClient } from "@/lib/supabase/server";
 import { readBoundedJson } from "@/server/bounded-body";
 import type { createRateLimiter } from "@/server/rate-limit";
 
-export const noStoreHeaders = { "Cache-Control": "no-store" };
+export const noStoreHeaders = { "Cache-Control": "no-store" } as const;
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export const jsonOk = (body: unknown) => Response.json(body, { headers: noStoreHeaders });
+export const reply = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { ...noStoreHeaders, ...extraHeaders } });
+
+export const jsonOk = (body: unknown) => reply(body);
 export const jsonError = (error: string, status: number) =>
-  Response.json({ error }, { status, headers: noStoreHeaders });
+  reply({ error }, status);
 
 export type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
 type Rpc = (fn: string, args?: Record<string, unknown>) => Promise<RpcResult>;
@@ -78,10 +81,7 @@ export function checkRateLimit(
 ) {
   const { allowed, retryAfterSeconds } = limiter.checkDetailed(request, actor);
   if (allowed) return null;
-  return Response.json(
-    { error: message, retryAfterSeconds },
-    { status: 429, headers: { ...noStoreHeaders, "Retry-After": String(retryAfterSeconds) } },
-  );
+  return reply({ error: message, retryAfterSeconds }, 429, { "Retry-After": String(retryAfterSeconds) });
 }
 
 export function createRateLimited(limiter: ReturnType<typeof createRateLimiter>, message: string) {

@@ -1,43 +1,34 @@
-import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { signProfileAvatars } from "@/lib/profile-avatar";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { readBoundedJson } from "@/server/bounded-body";
 import type { createRateLimiter } from "@/server/rate-limit";
 import { signSubmittedPhotos } from "@/server/rentals/public-rentals";
+import { checkRateLimit, createRoleGuard, reply } from "@/server/role-access";
 
-export const noStoreHeaders = { "Cache-Control": "no-store" };
-export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export { noStoreHeaders, reply, uuidPattern } from "@/server/role-access";
 const DRAFT_MEDIA_PATH = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.(?:jpg|png|webp)$/i;
 const PROFILE_AVATAR_PATH = /^[0-9a-f-]+\/[\w-]+\.(?:jpg|png|webp)$/i;
 
-export const reply = (body: unknown, status: number, extra: Record<string, string> = {}) =>
-  Response.json(body, { status, headers: { ...noStoreHeaders, ...extra } });
+const messagingRoles = ["renter", "landlord"] as const;
+const requireActiveMessagingRole = createRoleGuard({
+  allowedRoles: messagingRoles,
+  unauthenticatedMessage: "Sign in to access messages.",
+  forbiddenMessage: "Messaging is unavailable for this account.",
+});
 
 /** Auth + CSRF-style account binding + profile role check shared by every messaging route. */
-export async function requireMessagingUser(request: Request, roles: readonly string[] = ["renter", "landlord"]) {
-  const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError && isAuthRetryableFetchError(authError)) return { response: reply({ error: "Your account could not be checked. Please try again." }, 503) } as const;
-  if (authError || !user) return { response: reply({ error: "Sign in to access messages." }, 401) } as const;
-  if (request.headers.get("x-expected-user-id") !== user.id) {
-    return { response: reply({ error: "Your account changed. Please refresh and try again." }, 409) } as const;
-  }
-  const { data: profile, error: profileError } = await supabase.from("profiles").select("role,is_suspended").eq("id", user.id).maybeSingle();
-  if (profileError) return { response: reply({ error: "Your account could not be checked. Please try again." }, 503) } as const;
-  if (!profile || profile.is_suspended || !["renter", "landlord"].includes(profile.role)) {
-    return { response: reply({ error: "Messaging is unavailable for this account." }, 403) } as const;
-  }
-  if (!roles.includes(profile.role)) {
+export async function requireMessagingUser(request: Request, roles: readonly string[] = messagingRoles) {
+  const session = await requireActiveMessagingRole(request);
+  if (session.response) return { response: session.response } as const;
+
+  if (!roles.includes(session.role)) {
     return { response: reply({ error: "Only renter accounts can start a listing inquiry." }, 403) } as const;
   }
-  return { supabase, user } as const;
+  return { supabase: session.supabase, user: session.user } as const;
 }
 
 export function limited(limiter: ReturnType<typeof createRateLimiter>, request: Request, actor: string) {
-  const { allowed, retryAfterSeconds } = limiter.checkDetailed(request, actor);
-  if (allowed) return null;
-  return reply({ error: "Too many messages. Please wait before trying again.", retryAfterSeconds }, 429, { "Retry-After": String(retryAfterSeconds) });
+  return checkRateLimit(limiter, request, actor, "Too many messages. Please wait before trying again.");
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown> | Response> {

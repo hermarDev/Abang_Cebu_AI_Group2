@@ -8,22 +8,11 @@ import type {
   SupportTicketStatus,
 } from "@/lib/support/constants";
 
-export const noStoreHeaders = { "Cache-Control": "no-store" } as const;
+export { noStoreHeaders, reply } from "@/server/role-access";
 
 export const SUPPORT_ATTACHMENTS_BUCKET = "support-attachments";
 export const MAX_SUPPORT_JSON_BYTES = 64 * 1024;
 export const MAX_SUPPORT_MULTIPART_BYTES = 17 * 1024 * 1024;
-
-export function reply(
-  body: unknown,
-  status = 200,
-  extraHeaders: Record<string, string> = {},
-): Response {
-  return Response.json(body, {
-    status,
-    headers: { ...noStoreHeaders, ...extraHeaders },
-  });
-}
 
 export function hashGuestSupportToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");

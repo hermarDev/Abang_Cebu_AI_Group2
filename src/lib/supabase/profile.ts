@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { boundedSet } from "@/server/landlord-portfolio-cache";
 import type { Profile } from "@/types/database";
 import { createClient } from "./server";
 
@@ -54,11 +55,7 @@ export const loadProfile = cache(async () => {
 
   const profile = data as unknown as CachedProfile | null;
   if (cacheEnabled && !profileError) {
-    if (profileCache.size >= PROFILE_CACHE_LIMIT && !profileCache.has(user.id)) {
-      const oldest = profileCache.keys().next().value;
-      if (oldest !== undefined) profileCache.delete(oldest);
-    }
-    profileCache.set(user.id, { profile, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+    boundedSet(profileCache, user.id, { profile, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS }, PROFILE_CACHE_LIMIT);
   }
 
   return {

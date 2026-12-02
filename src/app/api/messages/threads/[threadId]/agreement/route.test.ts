@@ -37,7 +37,10 @@ beforeEach(() => {
 import { invalidateLandlordPortfolioCache } from "@/server/landlord-portfolio-cache";
 import { invalidatePublicRentalsCache } from "@/server/rentals/public-rentals";
 
-vi.mock("@/server/landlord-portfolio-cache", () => ({ invalidateLandlordPortfolioCache: vi.fn() }));
+vi.mock("@/server/landlord-portfolio-cache", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/server/landlord-portfolio-cache")>(),
+  invalidateLandlordPortfolioCache: vi.fn(),
+}));
 vi.mock("@/server/rentals/public-rentals", () => ({ invalidatePublicRentalsCache: vi.fn() }));
 
 import { agreementLimiter } from "@/server/api-limiters";

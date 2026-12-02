@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidatePublicRentalsCache, loadPublicRentals, loadPublicSubmittedRentals, resetSignedPhotoCache } from "./public-rentals";
 
@@ -204,6 +205,29 @@ describe("loadPublicRentals", () => {
     if (lookup.status !== "ok") return;
     expect(lookup.rentals.map(({ id: rentalId }) => rentalId)).toEqual([id]);
     expect(supabase.from).toHaveBeenCalledTimes(1);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one submitted inventory load across distinct rental IDs", async () => {
+    vi.stubEnv("VITEST", "");
+    const id = randomUUID();
+    const propertyId = randomUUID();
+    const supabase = mockSupabase(
+      { data: [], error: null },
+      { data: [{ ...submittedRow(id), property_id: propertyId }], error: null },
+    );
+
+    const misses = await Promise.all(
+      Array.from({ length: 16 }, () => loadPublicRentals(supabase, randomUUID())),
+    );
+    for (const miss of misses) {
+      expect(miss).toEqual({ status: "ok", rentals: [], complete: true });
+    }
+    expect(await loadPublicRentals(supabase, randomUUID())).toEqual(misses[0]);
+    expect(await loadPublicRentals(supabase, propertyId)).toMatchObject({
+      status: "ok",
+      rentals: [{ id }],
+    });
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
   });
 

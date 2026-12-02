@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { boundedSet } from "@/server/landlord-portfolio-cache";
 
 export const PROFILE_AVATAR_BUCKET = "profile-avatars";
 const PROFILE_AVATAR_URL_TTL = 60 * 60 * 24 * 7;
@@ -36,11 +37,7 @@ export async function signProfileAvatar(userId: string, avatarReference: string 
     const { data, error } = await createAdminClient().storage.from(PROFILE_AVATAR_BUCKET).createSignedUrl(avatarReference, PROFILE_AVATAR_URL_TTL);
     if (error || !data?.signedUrl) return null;
     if (cacheEnabled) {
-      if (avatarUrlCache.size >= AVATAR_CACHE_LIMIT && !avatarUrlCache.has(avatarReference)) {
-        const oldest = avatarUrlCache.keys().next().value;
-        if (oldest !== undefined) avatarUrlCache.delete(oldest);
-      }
-      avatarUrlCache.set(avatarReference, { url: data.signedUrl, expiresAt: Date.now() + AVATAR_CACHE_TTL_MS });
+      boundedSet(avatarUrlCache, avatarReference, { url: data.signedUrl, expiresAt: Date.now() + AVATAR_CACHE_TTL_MS }, AVATAR_CACHE_LIMIT);
     }
     return data.signedUrl;
   } catch {
@@ -83,11 +80,7 @@ export async function signProfileAvatars(
       if (item?.path && item.signedUrl && /^https?:\/\//i.test(item.signedUrl)) {
         result.set(item.path, item.signedUrl);
         if (cacheEnabled) {
-          if (avatarUrlCache.size >= AVATAR_CACHE_LIMIT && !avatarUrlCache.has(item.path)) {
-            const oldest = avatarUrlCache.keys().next().value;
-            if (oldest !== undefined) avatarUrlCache.delete(oldest);
-          }
-          avatarUrlCache.set(item.path, { url: item.signedUrl, expiresAt });
+          boundedSet(avatarUrlCache, item.path, { url: item.signedUrl, expiresAt }, AVATAR_CACHE_LIMIT);
         }
       }
     }
