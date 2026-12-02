@@ -30,7 +30,7 @@ const LOCATION_ZOOM = 15.5;
 const LOCATION_OPTIONS: PositionOptions = {
   enableHighAccuracy: true,
   timeout: 8000,
-  maximumAge: 60_000,
+  maximumAge: 0,
 };
 
 const LOCATION_ERROR_MESSAGES: Record<number, string> = {
@@ -197,6 +197,21 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
   const [areaDirty, setAreaDirty] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [chooserGroup, setChooserGroup] = useState<{ rentals: RentalResult[]; anchor: HTMLElement } | null>(null);
+  const canAutoLocate = !decorative && !selectedPlace && !pinCoordinates;
+  const canAutoLocateRef = useRef(canAutoLocate);
+  useEffect(() => { canAutoLocateRef.current = canAutoLocate; }, [canAutoLocate]);
+
+  const applyLocation = useCallback((currentMap: MapLibreMap, position: GeolocationPosition) => {
+    const center: [number, number] = [position.coords.longitude, position.coords.latitude];
+    markerRef.current?.remove();
+    markerRef.current = new Marker({ color: "#2563eb" }).setLngLat(center).addTo(currentMap);
+    searchAppliedZoomRef.current = LOCATION_ZOOM;
+    currentMap.flyTo({ center, zoom: LOCATION_ZOOM, duration: 500 });
+    publishSearchCenter(center);
+    setAreaDirty(false);
+    setLocationStatus("located");
+    setStatusMessage("Your location was found and the map was recentered.");
+  }, [publishSearchCenter]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -204,6 +219,7 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
 
     let active = true;
     let mapLoaded = false;
+    let autoLocationRequest: number | undefined;
     mapLoadedRef.current = false;
     let map: MapLibreMap;
 
@@ -264,6 +280,19 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
       setSearchCenter(searchCenterRef.current);
       onSearchCenterChangeRef.current?.(searchCenterRef.current);
       if (active) setMapStatus("ready");
+
+      if (!canAutoLocateRef.current || !navigator.geolocation) return;
+      const requestId = ++locationRequestRef.current;
+      autoLocationRequest = requestId;
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          autoLocationRequest = undefined;
+          if (locationRequestRef.current !== requestId || !canAutoLocateRef.current) return;
+          applyLocation(map, position);
+        },
+        () => { autoLocationRequest = undefined; },
+        LOCATION_OPTIONS,
+      );
     };
     const onMapError = () => {
       if (active && !mapLoaded) {
@@ -274,6 +303,9 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
       }
     };
 
+    const onMoveStart = () => {
+      if (autoLocationRequest === locationRequestRef.current) locationRequestRef.current += 1;
+    };
     const onMoveEnd = (event: { originalEvent?: unknown }) => {
       if (!event.originalEvent) return;
       const center = map.getCenter();
@@ -288,6 +320,7 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
     map.on("style.load", hideDecorativeLabels);
     map.once("load", onLoad);
     map.on("error", onMapError);
+    map.on("movestart", onMoveStart);
     map.on("moveend", onMoveEnd);
 
     // ResizeObserver + rAF: track container size changes smoothly
@@ -312,6 +345,7 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
       rentalMarkersRef.current = [];
       markerRef.current = null;
       map.off("error", onMapError);
+      map.off("movestart", onMoveStart);
       map.off("moveend", onMoveEnd);
       map.off("dragstart", onDragStart);
       map.off("dragend", onDragEnd);
@@ -319,7 +353,7 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
       map.remove();
       mapRef.current = null;
     };
-  }, [decorative, showAttribution, mapRetryKey]);
+  }, [decorative, showAttribution, mapRetryKey, applyLocation]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -393,20 +427,8 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
         const currentMap = mapRef.current;
         if (!currentMap) return;
 
-        const center: [number, number] = [
-          position.coords.longitude,
-          position.coords.latitude,
-        ];
-        markerRef.current?.remove();
-        markerRef.current = new Marker({ color: "#2563eb" })
-          .setLngLat(center)
-          .addTo(currentMap);
-        searchCenterRef.current = center;
-        setSearchCenter(center);
-        onSearchCenterChangeRef.current?.(center);
+        applyLocation(currentMap, position);
         setLocationQuery("Current location");
-        setLocationStatus("located");
-        setStatusMessage("Your location was found and the map was recentered.");
       },
       (error) => {
         if (locationRequestRef.current !== requestId) return;
@@ -432,7 +454,7 @@ export function MapCanvas({ selectedPlace, selectedRentalId, onSelectRental, ren
       },
       LOCATION_OPTIONS,
     );
-  }, [locationStatus, setLocationQuery]);
+  }, [applyLocation, locationStatus, setLocationQuery]);
 
 
 
