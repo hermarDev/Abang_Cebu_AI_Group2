@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
+import { LngLatBounds, Map as MapLibreMap, Marker, Popup } from "maplibre-gl";
+import { useEffect, useRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return { ...react, useEffect: vi.fn(react.useEffect), useRef: vi.fn(react.useRef) };
+});
 vi.mock("maplibre-gl", () => ({ setWorkerUrl: vi.fn(), AttributionControl: vi.fn(), LngLatBounds: vi.fn(), Map: vi.fn(), Marker: vi.fn(), Popup: vi.fn() }));
 import { ExpandedPropertyView, LandlordPropertyMap, type LandlordPropertyMapItem } from "./LandlordPropertyMap";
 
@@ -109,5 +115,134 @@ describe("LandlordPropertyMap", () => {
     expect(css).toMatch(/\.marker\[data-status="pending"\]\s*\{\s*background:\s*#(?:d97706|f59e0b);/);
     expect(css).toMatch(/\.marker\[data-status="rejected"\]\s*\{\s*background:\s*#(?:e11d48|f43f5e);/);
     expect(css).not.toContain(".pinDot");
+  });
+});
+
+describe("LandlordPropertyMap startup location", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function loadMap({
+    getCurrentPosition,
+    listings = properties,
+    initialSelectedId,
+  }: {
+    getCurrentPosition?: Geolocation["getCurrentPosition"];
+    listings?: LandlordPropertyMapItem[];
+    initialSelectedId?: string;
+  } = {}) {
+    const element = () => ({
+      dataset: {},
+      addEventListener: vi.fn(),
+      append: vi.fn(),
+      setAttribute: vi.fn(),
+      querySelector: vi.fn(() => null),
+    });
+    vi.stubGlobal("document", { createElement: element, documentElement: { classList: { contains: () => false } } });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal("navigator", { geolocation: getCurrentPosition && { getCurrentPosition } });
+    vi.stubGlobal("MutationObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+
+    const map = {
+      addControl: vi.fn(),
+      on: vi.fn(),
+      off: vi.fn(),
+      once: vi.fn<(event: string, listener: () => void) => void>(),
+      easeTo: vi.fn(),
+      fitBounds: vi.fn(),
+      flyTo: vi.fn(),
+      remove: vi.fn(),
+    };
+    const setLngLat = vi.fn().mockReturnThis();
+    const addTo = vi.fn().mockReturnThis();
+    vi.mocked(MapLibreMap).mockImplementation(function (this: MapLibreMap) {
+      Object.assign(this, map);
+    });
+    vi.mocked(Marker).mockImplementation(function (this: Marker) {
+      Object.assign(this, { setLngLat, addTo, setPopup: vi.fn().mockReturnThis(), remove: vi.fn(), togglePopup: vi.fn() });
+    });
+    vi.mocked(Popup).mockImplementation(function (this: Popup) {
+      Object.assign(this, { setDOMContent: vi.fn(), on: vi.fn() });
+    });
+    vi.mocked(LngLatBounds).mockImplementation(function (this: LngLatBounds) {
+      Object.assign(this, { extend: vi.fn(), isEmpty: () => listings.length === 0 });
+    });
+    vi.mocked(useRef)
+      .mockReturnValueOnce({ current: null })
+      .mockReturnValueOnce({ current: null })
+      .mockReturnValueOnce({ current: element() });
+
+    vi.mocked(useEffect).mockClear();
+    renderToStaticMarkup(<LandlordPropertyMap properties={listings} initialSelectedId={initialSelectedId} />);
+    const cleanup = vi.mocked(useEffect).mock.calls[1][0]();
+    const onLoad = map.once.mock.calls.find(([event]) => event === "load")?.[1];
+    expect(onLoad).toBeTypeOf("function");
+    return { map, onLoad: onLoad!, cleanup, setLngLat, addTo };
+  }
+
+  it("requests fresh GPS on load, places a blue marker, and flies to the user", () => {
+    const getCurrentPosition = vi.fn<Geolocation["getCurrentPosition"]>();
+    const { map, onLoad, setLngLat, addTo } = loadMap({ getCurrentPosition });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    onLoad();
+    expect(getCurrentPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), {
+      enableHighAccuracy: true, timeout: 8000, maximumAge: 0,
+    });
+    const [success] = getCurrentPosition.mock.calls[0];
+    success({ coords: { longitude: 123.95, latitude: 10.32 } } as GeolocationPosition);
+    expect(Marker).toHaveBeenLastCalledWith({ color: "#2563eb" });
+    expect(setLngLat).toHaveBeenLastCalledWith([123.95, 10.32]);
+    expect(addTo).toHaveBeenLastCalledWith(vi.mocked(MapLibreMap).mock.instances[0]);
+    expect(map.flyTo).toHaveBeenCalledWith({ center: [123.95, 10.32], zoom: 15.5, duration: 500 });
+    expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it("fits property bounds when GPS is denied", () => {
+    const getCurrentPosition = vi.fn<Geolocation["getCurrentPosition"]>();
+    const { map, onLoad } = loadMap({ getCurrentPosition });
+    onLoad();
+    expect(map.fitBounds).not.toHaveBeenCalled();
+    getCurrentPosition.mock.calls[0][1]?.({ code: 1 } as GeolocationPositionError);
+    expect(map.fitBounds).toHaveBeenCalledWith(vi.mocked(LngLatBounds).mock.instances[0], expect.objectContaining({ duration: 0 }));
+    expect(map.flyTo).not.toHaveBeenCalled();
+  });
+
+  it("fits property bounds immediately when GPS is unavailable", () => {
+    const { map, onLoad } = loadMap();
+    onLoad();
+    expect(map.fitBounds).toHaveBeenCalledOnce();
+    expect(map.flyTo).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Metro Cebu startup center without properties or GPS", () => {
+    const { map, onLoad } = loadMap({ listings: [] });
+    onLoad();
+    expect(MapLibreMap).toHaveBeenCalledWith(expect.objectContaining({ center: [123.8854, 10.3157] }));
+    expect(map.fitBounds).not.toHaveBeenCalled();
+    expect(map.flyTo).not.toHaveBeenCalled();
+    expect(map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it("honors an initial property selection without requesting GPS", () => {
+    const getCurrentPosition = vi.fn<Geolocation["getCurrentPosition"]>();
+    const { map, onLoad } = loadMap({ getCurrentPosition, initialSelectedId: properties[0].id });
+    onLoad();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ center: [123.9, 10.3], duration: 0 }));
+  });
+
+  it("ignores a GPS result after map cleanup", () => {
+    const getCurrentPosition = vi.fn<Geolocation["getCurrentPosition"]>();
+    const { map, onLoad, cleanup } = loadMap({ getCurrentPosition, listings: [] });
+    onLoad();
+    cleanup?.();
+    getCurrentPosition.mock.calls[0][0]({ coords: { longitude: 123.95, latitude: 10.32 } } as GeolocationPosition);
+    expect(Marker).not.toHaveBeenCalled();
+    expect(map.flyTo).not.toHaveBeenCalled();
   });
 });

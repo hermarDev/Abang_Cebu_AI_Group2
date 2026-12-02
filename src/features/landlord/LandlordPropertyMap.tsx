@@ -208,6 +208,26 @@ export function LandlordPropertyMap({ properties, loadError = false, initialSele
   const [locationMessage, setLocationMessage] = useState("");
   const [panelCollapsed, setPanelCollapsed] = useState(false);
 
+  const requestLocation = useCallback((map: MapLibreMap, onFailure: () => void, onSuccess?: () => void) => {
+    const requestId = ++locationRequestRef.current;
+    const isCurrent = () => locationRequestRef.current === requestId && mapRef.current === map;
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (!isCurrent()) return;
+        const center: [number, number] = [coords.longitude, coords.latitude];
+        locationMarkerRef.current?.remove();
+        locationMarkerRef.current = new Marker({ color: "#2563eb" }).setLngLat(center).addTo(map);
+        map.flyTo({ center, zoom: 15.5, duration: 500 });
+        onSuccess?.();
+      },
+      () => {
+        if (isCurrent()) onFailure();
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+    );
+  }, []);
+
   useEffect(() => {
     const workspace = workspaceRef.current;
     const panel = panelRef.current;
@@ -300,6 +320,20 @@ export function LandlordPropertyMap({ properties, loadError = false, initialSele
       }
       markerRefs.current = markers;
 
+      const showDefaultView = () => {
+        if (properties.length > 1 && !bounds.isEmpty()) {
+          const isMobile = window.matchMedia("(max-width: 767px)").matches;
+          map.fitBounds(bounds, {
+            padding: isMobile ? { top: 92, right: 28, bottom: 300, left: 28 } : { top: 96, right: 40, bottom: 40, left: 410 },
+            maxZoom: 14.5,
+            duration: 0,
+          });
+        } else if (properties.length === 1) {
+          map.easeTo({ center: [properties[0].longitude, properties[0].latitude], offset: [0, 75], padding: popupViewPadding(), zoom: 14.5, duration: 0 });
+          markerRefs.current[0]?.togglePopup();
+        }
+      };
+      const requestIdAtSetup = locationRequestRef.current;
       let attributionInitialized = false;
       const onLoad = () => {
         loaded = true;
@@ -313,17 +347,14 @@ export function LandlordPropertyMap({ properties, loadError = false, initialSele
           const selected = properties[selectedIndex];
           map.easeTo({ center: [selected.longitude, selected.latitude], offset: [0, 75], padding: popupViewPadding(), zoom: 15, duration: 0 });
           markerRefs.current[selectedIndex]?.togglePopup();
-        } else if (properties.length > 1 && !bounds.isEmpty()) {
-          const isMobile = window.matchMedia("(max-width: 767px)").matches;
-          map.fitBounds(bounds, {
-            padding: isMobile ? { top: 92, right: 28, bottom: 300, left: 28 } : { top: 96, right: 40, bottom: 40, left: 410 },
-            maxZoom: 14.5,
-            duration: 0,
-          });
-        } else if (properties.length === 1) {
-          map.easeTo({ center: [properties[0].longitude, properties[0].latitude], offset: [0, 75], padding: popupViewPadding(), zoom: 14.5, duration: 0 });
-          markerRefs.current[0]?.togglePopup();
+          return;
         }
+
+        if (!initialSelectedId && navigator.geolocation) {
+          if (locationRequestRef.current === requestIdAtSetup) requestLocation(map, showDefaultView);
+          return;
+        }
+        showDefaultView();
       };
       const onError = () => {
         if (!loaded) setMapError(true);
@@ -346,7 +377,7 @@ export function LandlordPropertyMap({ properties, loadError = false, initialSele
       const timer = window.setTimeout(() => setMapError(true), 0);
       return () => window.clearTimeout(timer);
     }
-  }, [properties, initialSelectedId, openExpanded]);
+  }, [properties, initialSelectedId, openExpanded, requestLocation]);
 
   function locateMe() {
     const map = mapRef.current;
@@ -356,26 +387,15 @@ export function LandlordPropertyMap({ properties, loadError = false, initialSele
       return;
     }
 
-    const requestId = ++locationRequestRef.current;
     setLocating(true);
     setLocationMessage("Finding your location…");
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (locationRequestRef.current !== requestId || mapRef.current !== map) return;
-        const center: [number, number] = [coords.longitude, coords.latitude];
-        locationMarkerRef.current?.remove();
-        locationMarkerRef.current = new Marker({ color: "#2563eb" }).setLngLat(center).addTo(map);
-        map.flyTo({ center, zoom: 15.5, duration: 500 });
-        setLocating(false);
-        setLocationMessage("Your location was found and the map was recentered.");
-      },
-      () => {
-        if (locationRequestRef.current !== requestId || mapRef.current !== map) return;
-        setLocating(false);
-        setLocationMessage("Could not get your location. Check your browser permission and try again.");
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
-    );
+    requestLocation(map, () => {
+      setLocating(false);
+      setLocationMessage("Could not get your location. Check your browser permission and try again.");
+    }, () => {
+      setLocating(false);
+      setLocationMessage("Your location was found and the map was recentered.");
+    });
   }
 
   function focusProperty(property: LandlordPropertyMapItem) {
