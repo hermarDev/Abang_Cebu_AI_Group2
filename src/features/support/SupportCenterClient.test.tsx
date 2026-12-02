@@ -1,7 +1,18 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SupportCenterClient } from "./SupportCenterClient";
 import { SUPPORT_CATEGORIES, type SupportTicketRecord } from "@/lib/support/constants";
+
+const { captureEffect } = vi.hoisted(() => ({ captureEffect: vi.fn<typeof import("react").useEffect>() }));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useEffect: captureEffect,
+}));
+
+afterEach(() => {
+  captureEffect.mockClear();
+  vi.unstubAllGlobals();
+});
 
 const baseTicket: SupportTicketRecord = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -25,6 +36,26 @@ const baseTicket: SupportTicketRecord = {
 };
 
 describe("SupportCenterClient", () => {
+  it.each([
+    ["#token=guest-secret", true],
+    ["#faq", false],
+  ])("replaces the current URL only for a guest token fragment (%s)", (hash, shouldReplace) => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", {
+      location: { pathname: "/support", search: "?ticket=123", hash },
+      history: { replaceState },
+    });
+
+    renderToStaticMarkup(<SupportCenterClient authenticated={false} backHref="/" backLabel="Back to map" />);
+    captureEffect.mock.calls[0][0]();
+
+    if (shouldReplace) {
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", "/support?ticket=123");
+    } else {
+      expect(replaceState).not.toHaveBeenCalled();
+    }
+  });
+
   it("renders guest guidance card with sign-in link when unauthenticated", () => {
     const html = renderToStaticMarkup(
       <SupportCenterClient

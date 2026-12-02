@@ -105,6 +105,13 @@ export function shouldSkipRscSessionRefresh(request: NextRequest): boolean {
 }
 
 export async function middleware(request: NextRequest) {
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  const reportOnlyPolicy = `script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'`;
+  request.headers.set("x-nonce", nonce);
+  // Next.js checks the enforced request header before the report-only header.
+  request.headers.delete("Content-Security-Policy");
+  request.headers.set("Content-Security-Policy-Report-Only", reportOnlyPolicy);
+
   let response: NextResponse;
   if (
     shouldSkipRscSessionRefresh(request) ||
@@ -118,6 +125,7 @@ export async function middleware(request: NextRequest) {
   if (["/", "/map", "/login", "/register"].includes(request.nextUrl.pathname)) {
     response.headers.set("Cache-Control", "private, no-store");
   }
+  response.headers.set("Content-Security-Policy-Report-Only", reportOnlyPolicy);
   return response;
 }
 

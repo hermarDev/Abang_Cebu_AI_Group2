@@ -122,6 +122,7 @@ export function SupportCenterClient({
     if (hashToken) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate guest token from URL fragment on mount
       setHashGuestToken(hashToken);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
     }
   }, [authenticated, guestToken]);
 
