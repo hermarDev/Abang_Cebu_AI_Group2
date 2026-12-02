@@ -147,7 +147,7 @@ async function fetchPublicRentals(
 
   const [{ data, error }, submitted] = await Promise.all([
     listingsQuery,
-    loadSubmittedRentals(supabase, options.signPhotos !== false, targetId),
+    loadSubmittedRentals(supabase, options.signPhotos !== false),
   ]);
   // Submitted-property failures degrade to published listings only; they must not take down the map.
   const hasListingsError = Boolean(error || !Array.isArray(data));
@@ -184,7 +184,7 @@ async function fetchPublicRentals(
   };
 }
 
-async function fetchSubmittedRentals(supabase: unknown, signPhotos: boolean, targetId?: string | null): Promise<SubmittedRentalsResult> {
+async function fetchSubmittedRentals(supabase: unknown, signPhotos: boolean): Promise<SubmittedRentalsResult> {
   const rpc = (supabase as { rpc?: (fn: string) => Promise<{ data: unknown; error: unknown }> } | null)?.rpc;
   if (typeof rpc !== "function") return { status: "unavailable" };
 
@@ -192,13 +192,7 @@ async function fetchSubmittedRentals(supabase: unknown, signPhotos: boolean, tar
   if (error || !Array.isArray(data)) return { status: "unavailable" };
 
   const rows = data as unknown[];
-  const relevantRows = targetId
-    ? rows.filter((row) => {
-        const item = row as { id?: unknown; property_id?: unknown } | null;
-        return item?.id === targetId || item?.property_id === targetId;
-      })
-    : rows;
-  const visible = relevantRows.filter((row) =>
+  const visible = rows.filter((row) =>
     isSubmittedStatus((row as { moderation_status?: unknown } | null)?.moderation_status),
   );
   const signed = signPhotos ? await signSubmittedPhotos(visible) : new Map<string, string>();
@@ -216,8 +210,8 @@ async function fetchSubmittedRentals(supabase: unknown, signPhotos: boolean, tar
   return { status: "ok", rentals, complete: rows.length < 200 };
 }
 
-async function loadSubmittedRentals(supabase: unknown, signPhotos: boolean, targetId?: string | null): Promise<SubmittedRentalsResult> {
-  const cacheKey = `${signPhotos ? "signed" : "unsigned"}:${targetId ?? "all"}`;
+async function loadSubmittedRentals(supabase: unknown, signPhotos: boolean): Promise<SubmittedRentalsResult> {
+  const cacheKey = `${signPhotos ? "signed" : "unsigned"}:all`;
   if (!process.env.VITEST) {
     const cached = publicSubmittedCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.result;
@@ -227,7 +221,7 @@ async function loadSubmittedRentals(supabase: unknown, signPhotos: boolean, targ
   }
 
   const generation = publicRentalsGeneration;
-  const run = fetchSubmittedRentals(supabase, signPhotos, targetId).then((result) => {
+  const run = fetchSubmittedRentals(supabase, signPhotos).then((result) => {
     if (!process.env.VITEST && generation === publicRentalsGeneration && result.status === "ok") {
       publicSubmittedCache.set(cacheKey, { result, expiresAt: Date.now() + PUBLIC_RENTALS_CACHE_TTL_MS });
     }

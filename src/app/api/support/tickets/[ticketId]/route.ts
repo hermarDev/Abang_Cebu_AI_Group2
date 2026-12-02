@@ -25,10 +25,6 @@ export async function GET(request: Request, context: Context) {
     );
   }
 
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return reply({ error: "Support service is temporarily unavailable." }, 503);
-  }
-
   let adminClient: ReturnType<typeof createAdminClient>;
   try {
     adminClient = createAdminClient();

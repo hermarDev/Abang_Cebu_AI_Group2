@@ -1,3 +1,5 @@
+import { boundedSet } from "@/server/landlord-portfolio-cache";
+
 type Options = { windowMs: number; maxPerIp: number; maxPerActor: number };
 
 const MAX_TRACKED_KEYS = 10_000;
@@ -56,14 +58,6 @@ export function createRateLimiter({ windowMs, maxPerIp, maxPerActor }: Options) 
 
   const clientIp = (request: Request) => getClientIp(request) || "unknown-ip";
 
-  const setBounded = (store: Map<string, number[]>, key: string, values: number[]) => {
-    if (store.size >= MAX_TRACKED_KEYS && !store.has(key)) {
-      const oldestKey = store.keys().next().value;
-      if (oldestKey !== undefined) store.delete(oldestKey);
-    }
-    store.set(key, values);
-  };
-
   const recent = (store: Map<string, number[]>, key: string, now: number) => {
     const existing = store.get(key);
     if (!existing) return [];
@@ -87,8 +81,8 @@ export function createRateLimiter({ windowMs, maxPerIp, maxPerActor }: Options) 
     const actorHits = recent(byActor, actor, now);
     const retryAfterSeconds = Math.max(wait(ipHits, maxPerIp, now), wait(actorHits, maxPerActor, now));
     if (retryAfterSeconds) return { allowed: false, retryAfterSeconds };
-    setBounded(byIp, ip, [...ipHits, now]);
-    setBounded(byActor, actor, [...actorHits, now]);
+    boundedSet(byIp, ip, [...ipHits, now], MAX_TRACKED_KEYS);
+    boundedSet(byActor, actor, [...actorHits, now], MAX_TRACKED_KEYS);
     return { allowed: true, retryAfterSeconds: 0 };
   }
 

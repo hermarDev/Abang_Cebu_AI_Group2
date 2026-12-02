@@ -1,11 +1,9 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { NotificationItem } from "@/types/database";
+import { reply } from "@/server/role-access";
 
-export const noStoreHeaders = { "Cache-Control": "no-store" };
-
-export const reply = (body: unknown, status: number, extra: Record<string, string> = {}) =>
-  Response.json(body, { status, headers: { ...noStoreHeaders, ...extra } });
+export { noStoreHeaders, reply } from "@/server/role-access";
 
 export async function requireNotificationUser(
   request: Request,
