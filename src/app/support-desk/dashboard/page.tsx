@@ -5,13 +5,14 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
-  Headset,
+  Flag,
   ShieldAlert,
 } from "lucide-react";
 import { DashboardAttentionQueue } from "@/components/dashboard/DashboardAttentionQueue";
 import { DashboardStatCard } from "@/components/dashboard/DashboardStatCard";
 import { createClient } from "@/lib/supabase/server";
 import { loadProfile } from "@/lib/supabase/profile";
+import { supportDeskRpc } from "@/server/support-desk-access";
 import { signProfileAvatar } from "@/lib/profile-avatar";
 import { SupportDeskWorkspaceLayout } from "@/features/support-desk/SupportDeskWorkspaceLayout";
 
@@ -60,6 +61,23 @@ async function runAttentionQuery(supabase: Awaited<ReturnType<typeof createClien
   }
 }
 
+async function countActiveReports(supabase: Awaited<ReturnType<typeof createClient>>): Promise<CountResult> {
+  const limit = 100;
+  const ids = new Set<string>();
+  for (const status of ["open", "in_review"]) {
+    for (let offset = 0; ; offset += limit) {
+      const result = await supportDeskRpc(supabase, "support_desk_list_abuse_reports", {
+        p_status: status, p_limit: limit, p_offset: offset,
+      });
+      if (result.error || !Array.isArray(result.data)) return { error: result.error ?? true };
+      const previousSize = ids.size;
+      for (const item of result.data) ids.add(item.id);
+      if (result.data.length < limit || ids.size === previousSize) break;
+    }
+  }
+  return { count: ids.size };
+}
+
 export default async function SupportDeskDashboardPage() {
   const { user, profile, profileError } = await loadProfile();
   if (!user) redirect("/login?next=%2Fsupport-desk%2Fdashboard");
@@ -85,7 +103,7 @@ export default async function SupportDeskDashboardPage() {
     }
   };
 
-  const [openRes, awaitingRes, escalatedRes, resolvedRes, attentionRes] = await Promise.all([
+  const [openRes, awaitingRes, escalatedRes, resolvedRes, reportsRes, attentionRes] = await Promise.all([
     safeCount(
       supabase
         .from("support_tickets")
@@ -110,6 +128,7 @@ export default async function SupportDeskDashboardPage() {
         .select("id", { count: "exact", head: true })
         .eq("status", "resolved"),
     ),
+    safeCount(countActiveReports(supabase)),
     runAttentionQuery(supabase),
   ]);
 
@@ -124,12 +143,12 @@ export default async function SupportDeskDashboardPage() {
 
   const kpis = [
     {
-      title: "Open complaints",
+      title: "Open / In Progress",
       count: openCount,
       href: "/support-desk/tickets?status=open",
       Icon: Clock,
       iconToneClassName: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-      description: "Complaints needing initial triage or ongoing review",
+      description: "Tickets needing triage or review",
     },
     {
       title: "Awaiting Landlord",
@@ -145,7 +164,7 @@ export default async function SupportDeskDashboardPage() {
       href: "/support-desk/tickets?status=escalated",
       Icon: ShieldAlert,
       iconToneClassName: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
-      description: "Complex disputes requiring suspension or listing unpublish",
+      description: "Tickets with Admin for review",
     },
     {
       title: "Resolved",
@@ -153,7 +172,15 @@ export default async function SupportDeskDashboardPage() {
       href: "/support-desk/tickets?status=resolved",
       Icon: CheckCircle2,
       iconToneClassName: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-      description: "Successfully settled complaints and confirmed solutions",
+      description: "Settled and resolved tickets",
+    },
+    {
+      title: "Open / In Review Abuse Reports",
+      count: reportsRes.error ? null : (reportsRes.count ?? 0),
+      href: "/support-desk/tickets?view=reports",
+      Icon: Flag,
+      iconToneClassName: "bg-action/10 text-action",
+      description: "Reports needing support review",
     },
   ];
 
@@ -169,7 +196,7 @@ export default async function SupportDeskDashboardPage() {
 
     return {
       key: ticket.id,
-      href: `/support-desk/tickets?status=${encodeURIComponent(ticket.status)}`,
+      href: `/support-desk/tickets?status=${encodeURIComponent(ticket.status)}&ticketId=${encodeURIComponent(ticket.id)}`,
       title: ticket.subject,
       subtitle,
       badge: statusLabel,
@@ -193,7 +220,15 @@ export default async function SupportDeskDashboardPage() {
       displayName={profile.full_name}
       avatarUrl={avatarUrl}
       title={greeting}
-      subtitle="Monitor tenant complaints, landlord mediation, and escalation queues."
+      subtitle="Track support tickets, landlord inquiries, and abuse reports."
+      actions={
+        <Link
+          href="/support-desk/tickets"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-medium text-action-foreground hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          Open Queue <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      }
     >
       <div className="space-y-6">
         {hasCountError ? (
@@ -208,22 +243,15 @@ export default async function SupportDeskDashboardPage() {
           </section>
         ) : null}
 
-        <section
-          className="rounded-3xl border border-border bg-card p-5 sm:p-7 shadow-sm"
-          aria-label="Complaint Statistics"
-        >
-          <div className="flex items-start justify-between gap-4 pb-6 border-b border-border/80">
-            <div>
-              <h2 className="m-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                Support overview
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Complaint queues and escalations
-              </p>
-            </div>
-          </div>
+        {Boolean(reportsRes.error) && (
+          <p role="alert" className="m-0 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm">
+            Could not load abuse report counts.
+          </p>
+        )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-6 pb-6">
+        <section aria-labelledby="support-overview-heading">
+          <h2 id="support-overview-heading" className="m-0 mb-3 text-xl font-semibold tracking-tight">Support overview</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
             {kpis.map(({ title, count, href, Icon, iconToneClassName, description }) => (
               <DashboardStatCard
                 key={title}
@@ -236,10 +264,12 @@ export default async function SupportDeskDashboardPage() {
               />
             ))}
           </div>
+        </section>
 
+        <section aria-label="Ticket attention queue">
           {attentionRes.error ? (
             <section role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-foreground">
-              <p className="m-0">Could not load recent complaints requiring attention. Please try again.</p>
+              <p className="m-0">Could not load tickets requiring attention. Please try again.</p>
               <Link
                 href="/support-desk/dashboard"
                 className="inline-flex min-h-11 items-center font-semibold text-action underline"
@@ -252,34 +282,11 @@ export default async function SupportDeskDashboardPage() {
               title="Needs attention"
               action={{ href: "/support-desk/tickets", label: "View all" }}
               items={attentionItems}
-              emptyMessage="No open or escalated complaints need attention right now."
+              emptyMessage="No tickets need attention right now."
             />
           )}
         </section>
 
-        <section
-          aria-label="Quick Actions"
-          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:p-6 shadow-sm"
-        >
-          <div className="flex items-center gap-4">
-            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-action/10 text-action">
-              <Headset size={24} aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="m-0 text-base font-bold text-foreground sm:text-lg">Support Desk Queue</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                Triage, communicate with landlords, resolve complaints, and escalate to administration.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/support-desk/tickets"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-action px-5 text-sm font-medium text-action-foreground transition hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <span>Open Queue</span>
-            <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </section>
       </div>
     </SupportDeskWorkspaceLayout>
   );

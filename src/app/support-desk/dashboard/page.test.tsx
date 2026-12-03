@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   profile: vi.fn(),
   ticketCount: vi.fn(),
+  reports: vi.fn(),
   attentionTickets: vi.fn(),
   redirect: vi.fn(),
   notFound: vi.fn(),
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: mocks.getUser },
+    rpc: mocks.reports,
     from: (table: string) => {
       if (table === "profiles") {
         return { select: () => ({ eq: () => ({ maybeSingle: mocks.profile }) }) };
@@ -81,6 +83,10 @@ describe("support desk dashboard", () => {
       }
       return { count: null, error: { message: "unexpected query" } };
     });
+    mocks.reports.mockImplementation(async (_fn, { p_status }) => ({
+      data: p_status === "open" ? [{ id: "r-1" }, { id: "r-2" }] : [{ id: "r-3" }],
+      error: null,
+    }));
     mocks.attentionTickets.mockResolvedValue({
       data: [
         {
@@ -146,31 +152,38 @@ describe("support desk dashboard", () => {
 
     expect(html).toContain("Welcome back, Alex");
     expect(html).toContain("<h1 class=\"m-0 text-3xl font-bold tracking-tight\">Welcome back, Alex</h1>");
-    expect(html).toContain("Monitor tenant complaints, landlord mediation, and escalation queues.");
+    expect(html).toContain("Track support tickets, landlord inquiries, and abuse reports.");
     expect(html).toContain("Support overview");
     expect(html).toContain("sm:grid-cols-2");
     expect(html).not.toContain("lg:grid-cols-4");
 
     for (const [label, count, href] of [
-      ["Open complaints", 4, "/support-desk/tickets?status=open"],
+      ["Open / In Progress", 4, "/support-desk/tickets?status=open"],
       ["Awaiting Landlord", 2, "/support-desk/tickets?status=awaiting_landlord"],
       ["Escalated to Admin", 1, "/support-desk/tickets?status=escalated"],
       ["Resolved", 9, "/support-desk/tickets?status=resolved"],
+      ["Open / In Review Abuse Reports", 3, "/support-desk/tickets?view=reports"],
     ] as const) {
       expect(html).toMatch(
         new RegExp(`href="${href.replace("?", "\\?")}"[^>]*>[\\s\\S]*?tabular-nums[^>]*>${count}<[\\s\\S]*?${label}`),
       );
     }
 
-    expect(html).toContain("Support Desk Queue");
     expect(html).toContain('href="/support-desk/tickets"');
     expect(html).toContain("Open Queue");
+  });
+
+  it("shows an error and unavailable count if abuse reports fail", async () => {
+    mocks.reports.mockResolvedValue({ data: null, error: { message: "unavailable" } });
+    const html = renderToStaticMarkup(await SupportDeskDashboardPage());
+    expect(html).toContain("Could not load abuse report counts.");
+    expect(html).toMatch(/tabular-nums[^>]*>—<[\s\S]*?Open \/ In Review Abuse Reports/);
   });
 
   it("renders genuine zero counts when ticket totals are null or zero", async () => {
     mocks.ticketCount.mockResolvedValue({ count: 0, error: null });
     const html = renderToStaticMarkup(await SupportDeskDashboardPage());
-    expect(html).toMatch(/tabular-nums[^>]*>0<[\s\S]*?Open complaints/);
+    expect(html).toMatch(/tabular-nums[^>]*>0<[\s\S]*?Open \/ In Progress/);
     expect(html).toMatch(/tabular-nums[^>]*>0<[\s\S]*?Resolved/);
   });
 
@@ -181,8 +194,8 @@ describe("support desk dashboard", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("Could not load support ticket counts");
     expect(html).toContain('href="/support-desk/dashboard"');
-    expect(html).toMatch(/tabular-nums[^>]*>—<[\s\S]*?Open complaints/);
-    expect(html).not.toMatch(/tabular-nums[^>]*>0<[\s\S]*?Open complaints/);
+    expect(html).toMatch(/tabular-nums[^>]*>—<[\s\S]*?Open \/ In Progress/);
+    expect(html).not.toMatch(/tabular-nums[^>]*>0<[\s\S]*?Open \/ In Progress/);
   });
 
   it("renders compact Needs attention queue from real open/in_progress/escalated support_tickets", async () => {
@@ -199,9 +212,9 @@ describe("support desk dashboard", () => {
     expect(html).toContain("rounded-2xl border border-border/90 bg-muted/20");
     expect(html).toContain("Deposit refund dispute");
     expect(html).toContain("SUP-01001");
-    expect(html).toContain('href="/support-desk/tickets?status=escalated"');
+    expect(html).toContain('href="/support-desk/tickets?status=escalated&amp;ticketId=t-1"');
     expect(html).toContain("Water outage complaint");
-    expect(html).toContain('href="/support-desk/tickets?status=open"');
+    expect(html).toContain('href="/support-desk/tickets?status=open&amp;ticketId=t-2"');
   });
 
   it("renders an honest empty state when no open, in_progress, or escalated tickets need attention", async () => {
@@ -209,7 +222,7 @@ describe("support desk dashboard", () => {
     const html = renderToStaticMarkup(await SupportDeskDashboardPage());
 
     expect(html).toContain("Needs attention");
-    expect(html).toContain("No open or escalated complaints need attention right now.");
+    expect(html).toContain("No tickets need attention right now.");
   });
 
   it("handles support_tickets attention query without .order safely", async () => {
@@ -220,6 +233,7 @@ describe("support desk dashboard", () => {
     const origCreateClient = serverModule.createClient;
     vi.spyOn(serverModule, "createClient").mockResolvedValue({
       auth: { getUser: mocks.getUser },
+      rpc: mocks.reports,
       from: (table: string) => {
         if (table === "profiles") {
           return { select: () => ({ eq: () => ({ maybeSingle: mocks.profile }) }) };
@@ -238,7 +252,7 @@ describe("support desk dashboard", () => {
 
     const html = renderToStaticMarkup(await SupportDeskDashboardPage());
     expect(html).toContain("Needs attention");
-    expect(html).toContain("No open or escalated complaints need attention right now.");
+    expect(html).toContain("No tickets need attention right now.");
     void origCreateClient;
     if (prevImpl) mocks.attentionTickets.mockImplementation(prevImpl);
   });

@@ -14,6 +14,7 @@ const INITIAL_STATUS_VALUES = new Set([
   "awaiting_landlord",
   "escalated",
   "resolved",
+  "closed",
   "all",
 ]);
 
@@ -54,15 +55,16 @@ export default async function SupportDeskTicketsPage({
       userId={user.id}
       displayName={profile.full_name}
       avatarUrl={avatarUrl}
-      title="Customer Support Tickets"
-      subtitle="Review complaints, coordinate landlord responses, and escalate issues."
+      title="Support queue"
+      subtitle="Review support tickets and abuse reports."
     >
       <SupportDeskQueue
+        key={JSON.stringify([user.id, status, view, ticketId, reportId])}
         userId={user.id}
         initialStatus={initialStatus}
         initialTickets={initialTickets}
         initialLoaded={initialLoaded}
-        initialView={view === "reports" ? "reports" : "tickets"}
+        initialView={view === "reports" || reportId ? "reports" : "tickets"}
         highlightTicketId={ticketId ?? null}
         highlightReportId={reportId ?? null}
       />
