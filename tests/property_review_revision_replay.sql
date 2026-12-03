@@ -14,6 +14,8 @@ INSERT INTO public.properties(id, landlord_id, title, description, property_type
 INSERT INTO public.property_submissions(owner_id, operation_id, draft_id, expected_revision, property_id, snapshot_payload, snapshot_media) VALUES
  ('aaaaaaaa-0000-4000-8000-000000000002', 'eeeeeeee-0000-4000-8000-000000000001', 'dddddddd-0000-4000-8000-000000000001', 1, 'bbbbbbbb-0000-4000-8000-000000000001', '{"property":{},"unit":{}}', '[]'),
  ('aaaaaaaa-0000-4000-8000-000000000002', 'eeeeeeee-0000-4000-8000-000000000002', 'dddddddd-0000-4000-8000-000000000002', 1, 'bbbbbbbb-0000-4000-8000-000000000002', '{"property":{},"unit":{}}', '[]');
+UPDATE public.property_submissions SET field_verification_status = 'verified'
+WHERE property_id = 'bbbbbbbb-0000-4000-8000-000000000002';
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-4000-8000-000000000001', true);
 DO $$

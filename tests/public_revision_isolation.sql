@@ -40,11 +40,15 @@ UPDATE public.property_submissions SET snapshot_media = '[{"kind":"photo","objec
  snapshot_payload = '{"property":{},"unit":{"bathroom_type":"private"},"amenities":["wifi"]}'
  WHERE property_id = 'b9100000-0000-4000-8000-000000000005';
 SET LOCAL ROLE anon;
-DO $$ DECLARE x record; BEGIN
- SELECT * INTO STRICT x FROM public.get_public_submitted_rentals() WHERE id = 'b9100000-0000-4000-8000-000000000005';
- IF x.amenities <> '["wifi"]'::jsonb OR x.bathroom_type IS DISTINCT FROM 'private' OR cardinality(x.photo_paths) <> 1 THEN RAISE EXCEPTION 'initial pending snapshot missing'; END IF;
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM public.get_public_submitted_rentals() WHERE id IN
+   ('b9100000-0000-4000-8000-000000000002', 'b9100000-0000-4000-8000-000000000005')) THEN
+   RAISE EXCEPTION 'initial pending property is public';
+ END IF;
 END $$;
 RESET ROLE;
+UPDATE public.property_submissions SET field_verification_status = 'verified'
+WHERE property_id = 'b9100000-0000-4000-8000-000000000003';
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a9100000-0000-4000-8000-000000000001', true);
 SELECT public.review_property('b9100000-0000-4000-8000-000000000003', gen_random_uuid(), 'approved', NULL, 'd9100000-0000-4000-8000-000000000003', 1);
@@ -63,8 +67,6 @@ BEGIN
  IF x.amenities <> '["accepted"]'::jsonb OR x.bathroom_type <> 'private' OR cardinality(x.photo_paths) <> 1 THEN RAISE EXCEPTION 'pending B leaked over A'; END IF;
  SELECT * INTO STRICT x FROM public.get_public_submitted_rentals() WHERE id = 'b9100000-0000-4000-8000-000000000001';
  IF cardinality(x.photo_paths) <> 0 OR x.amenities <> '[]'::jsonb THEN RAISE EXCEPTION 'unknown approval leaked'; END IF;
- SELECT * INTO STRICT x FROM public.get_public_submitted_rentals() WHERE id = 'b9100000-0000-4000-8000-000000000002';
- IF cardinality(x.photo_paths) <> 0 OR x.moderation_status <> 'pending' THEN RAISE EXCEPTION 'initial pending empty snapshot failed'; END IF;
 END $$;
 RESET ROLE;
 SET LOCAL ROLE authenticated;
@@ -74,7 +76,8 @@ DO $$ BEGIN
  IF (SELECT amenities FROM public.get_public_submitted_rentals() WHERE id = 'b9100000-0000-4000-8000-000000000003') <> '["accepted"]'::jsonb THEN RAISE EXCEPTION 'rejected B leaked'; END IF;
 END $$;
 RESET ROLE;
-UPDATE public.property_submissions SET review_status = 'pending' WHERE operation_id = 'e9100000-0000-4000-8000-000000000003';
+UPDATE public.property_submissions SET review_status = 'pending', field_verification_status = 'verified'
+WHERE operation_id = 'e9100000-0000-4000-8000-000000000003';
 SET LOCAL ROLE authenticated;
 SELECT public.review_property('b9100000-0000-4000-8000-000000000003', gen_random_uuid(), 'approved', NULL, 'd9100000-0000-4000-8000-000000000003', 2);
 SET LOCAL ROLE anon;

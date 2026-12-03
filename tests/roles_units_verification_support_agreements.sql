@@ -99,7 +99,7 @@ DO $$ BEGIN
     PERFORM public.verifier_submit_verification(
       'ee100000-0000-4000-8000-000000000001', gen_random_uuid(), 'dd100000-0000-4000-8000-000000000001', 1,
       'verified', 'site_visit', 'Verified premises in person',
-      '[{"kind":"photo","object_path":"bb100000-0000-4000-8000-000000000004/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}]'::jsonb
+      '[{"kind":"proof","object_path":"bb100000-0000-4000-8000-000000000004/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}]'::jsonb
     );
     RAISE EXCEPTION 'cross-property or missing proof accepted';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
@@ -122,7 +122,7 @@ SELECT public.verifier_submit_verification(
   'ee100000-0000-4000-8000-000000000001', 'aa100000-0000-4000-8000-000000000001',
   'dd100000-0000-4000-8000-000000000001', 1, 'verified', 'site_visit',
   'Verified premises in person and inspected perimeter fence',
-  '[{"kind":"photo","object_path":"bb100000-0000-4000-8000-000000000004/ee100000-0000-4000-8000-000000000001/33333333-3333-4333-8333-333333333333/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}]'::jsonb
+  '[{"kind":"proof","object_path":"bb100000-0000-4000-8000-000000000004/ee100000-0000-4000-8000-000000000001/33333333-3333-4333-8333-333333333333/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}]'::jsonb
 );
 
 -- Admin can now approve
@@ -405,6 +405,12 @@ VALUES
   ('11100000-0000-4000-8000-000000000004', 'ee100000-0000-4000-8000-000000000001', 'Room 4', 'private_room', 6500, 1, true, false)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO auth.users(id, raw_user_meta_data)
+VALUES ('bb100000-0000-4000-8000-000000000006', '{"role":"renter","full_name":"Second Renter"}');
+INSERT INTO public.rental_conversations(id, listing_source, listing_id, renter_id, landlord_id)
+VALUES ('cc100000-0000-4000-8000-000000000002', 'property', 'ee100000-0000-4000-8000-000000000001',
+  'bb100000-0000-4000-8000-000000000006', 'bb100000-0000-4000-8000-000000000002');
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'bb100000-0000-4000-8000-000000000001', true);
 DO $$ DECLARE
@@ -412,6 +418,7 @@ DO $$ DECLARE
   units jsonb;
   seq integer;
   res jsonb;
+  fresh_conversation uuid := 'cc100000-0000-4000-8000-000000000002';
 BEGIN
   detail := public.get_rental_conversation_detail('cc100000-0000-4000-8000-000000000001', NULL, 10);
   units := detail->'thread'->'availableUnits';
@@ -425,18 +432,29 @@ BEGIN
     RAISE EXCEPTION 'expected agreed historical agreement on thread detail, got %', detail->'thread'->'agreement';
   END IF;
 
+  BEGIN
+    PERFORM public.set_rental_agreement_consent('cc100000-0000-4000-8000-000000000001', gen_random_uuid(),
+      true, '11100000-0000-4000-8000-000000000003', (detail->'thread'->>'agreementVersion')::integer);
+    RAISE EXCEPTION 'an agreed rental allowed another agreement in the same conversation';
+  EXCEPTION WHEN serialization_failure THEN
+    IF SQLERRM <> 'conversation already has an agreed rental' THEN RAISE; END IF;
+  END;
+
+  PERFORM set_config('request.jwt.claim.sub', 'bb100000-0000-4000-8000-000000000006', true);
+  detail := public.get_rental_conversation_detail(fresh_conversation, NULL, 10);
   seq := (detail->'thread'->>'agreementVersion')::integer;
-  -- Advance agreement with current expected version on available Room 3
-  res := public.set_rental_agreement_consent('cc100000-0000-4000-8000-000000000001', gen_random_uuid(), true, '11100000-0000-4000-8000-000000000003', seq);
-  IF (res->>'version')::integer <> seq + 1 THEN
+  res := public.set_rental_agreement_consent(fresh_conversation, gen_random_uuid(), true, '11100000-0000-4000-8000-000000000003', seq);
+  IF (res->>'version')::integer IS DISTINCT FROM seq + 1 THEN
     RAISE EXCEPTION 'expected version increment to %, got %', seq + 1, res;
   END IF;
 
   -- Stale version must fail with SQLSTATE 40001
   BEGIN
-    PERFORM public.set_rental_agreement_consent('cc100000-0000-4000-8000-000000000001', gen_random_uuid(), true, '11100000-0000-4000-8000-000000000004', seq);
+    PERFORM public.set_rental_agreement_consent(fresh_conversation, gen_random_uuid(), true, '11100000-0000-4000-8000-000000000004', seq);
     RAISE EXCEPTION 'stale agreement version was allowed to overwrite newer unit selection';
-  EXCEPTION WHEN serialization_failure THEN NULL; END;
+  EXCEPTION WHEN serialization_failure THEN
+    IF SQLERRM <> 'agreement state changed; please refresh and try again' THEN RAISE; END IF;
+  END;
 END $$;
 
 DO $$ BEGIN
@@ -445,7 +463,7 @@ END $$;
 
 -- ============================================================================
 -- Test 8: Full Revised-Approved-Listing FVO Flow
--- verifier_list_queue -> pre-FVO review_property rejected with serialization_failure
+-- verifier_list_queue -> pre-FVO review_property rejected with PT409
 -- -> storage.objects + verifier_submit_verification -> admin_list_properties
 -- -> review_property approved
 -- ============================================================================
@@ -474,12 +492,12 @@ VALUES (
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'bb100000-0000-4000-8000-000000000003', true);
 
--- 1. Pre-FVO review_property rejected with serialization_failure (require_verified_property_review)
+-- 1. Pre-FVO review_property rejected with PT409 (require_verified_property_review)
 DO $$ BEGIN
   BEGIN
     PERFORM public.review_property('ee200000-0000-4000-8000-000000000001', gen_random_uuid(), 'approved', NULL, 'dd200000-0000-4000-8000-000000000001', 2);
     RAISE EXCEPTION 'admin approval allowed without field verification on revised listing';
-  EXCEPTION WHEN serialization_failure THEN NULL; END;
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $$;
 
 -- 2. Verifier lists queue and sees the property
@@ -508,7 +526,7 @@ SELECT public.verifier_submit_verification(
   'ee200000-0000-4000-8000-000000000001', 'aa200000-0000-4000-8000-000000000001',
   'dd200000-0000-4000-8000-000000000001', 2, 'verified', 'site_visit',
   'Verified revised premises in person',
-  '[{"kind":"photo","object_path":"bb100000-0000-4000-8000-000000000004/ee200000-0000-4000-8000-000000000001/44444444-4444-4444-8444-444444444444/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg"}]'::jsonb
+  '[{"kind":"proof","object_path":"bb100000-0000-4000-8000-000000000004/ee200000-0000-4000-8000-000000000001/44444444-4444-4444-8444-444444444444/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg"}]'::jsonb
 );
 
 -- 5. Admin lists properties and sees verified status
