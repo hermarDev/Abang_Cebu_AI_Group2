@@ -155,7 +155,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model,
         messages: [{ role: "system", content: assistantInstructions }, ...messages],
-        max_completion_tokens: 32,
+        max_completion_tokens: 1200,
         temperature: 0,
       }),
       cache: "no-store",
