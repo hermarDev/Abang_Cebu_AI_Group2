@@ -12,7 +12,8 @@ export type AssistantSearch =
 
 import type { RentalResult } from "@/contracts/preview";
 
-const normalizeAreaText = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const normalizeLandmarks = (value: string) => value.toLowerCase().replace(/\b(?:cebu\s+)?i\.?t\.?\s+park\b/g, "it park");
+const normalizeAreaText = (value: string) => normalizeLandmarks(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export function selectAssistantRentals(rentals: RentalResult[], criteria: Extract<AssistantSearch, { kind: "search" }>): { matches: AssistantSelection[]; alternatives: AssistantSelection[] } {
   const selected: AssistantSelection[] = [];
@@ -65,7 +66,7 @@ export function parseAssistantSearch(userMessages: string[]): AssistantSearch {
   let pendingUnsupported: string | null = null;
   for (let index = 0; index < userMessages.length; index++) {
     const isLastTurn = index === userMessages.length - 1;
-    const text = userMessages[index].toLowerCase();
+    const text = normalizeLandmarks(userMessages[index]);
     let remaining = text;
     const bareText = remaining.trim().replace(/[.!?]+$/, "");
     const bareArea = supportedAreas.includes(bareText) ? bareText : areaAliases[bareText] ?? null;
