@@ -460,30 +460,6 @@ export type AuthResponse<T = RegisteredUserSummary> =
     }
   | AuthErrorResponse;
 
-/**
- * Creates a standardized AuthErrorResponse with defaults.
- */
-export function createAuthError(
-  code: AuthErrorCode,
-  message: string,
-  options?: Partial<Omit<StandardAuthError, 'code' | 'message'>>
-): AuthErrorResponse {
-  return {
-    success: false,
-    error: {
-      code,
-      message,
-      status: options?.status ?? 400,
-      feedbackMode: options?.feedbackMode ?? 'toast',
-      severity: options?.severity ?? 'error',
-      details: options?.details,
-      traceId: options?.traceId,
-      timestamp: options?.timestamp ?? new Date().toISOString(),
-      actionHint: options?.actionHint,
-    },
-  };
-}
-
 // ==============================================================================
 // 4. Registration Validation Rules & Policies
 // ==============================================================================
@@ -558,25 +534,6 @@ export function getRoleHomeRoute(role: unknown): string {
   if (role === 'customer_support') return '/support-desk/dashboard';
   if (role === 'landlord') return '/landlord/dashboard';
   return '/';
-}
-
-/**
- * Normalizes a Philippine mobile phone number into canonical E.164 format (+639XXXXXXXXX).
- * Returns null if input is empty or invalid.
- */
-export function normalizePhilippinePhoneNumber(phone: string | null | undefined): string | null {
-  if (!phone) return null;
-  const clean = phone.replace(/[\s\-_()]/g, '');
-  if (!REGISTRATION_VALIDATION_RULES.phoneNumber.regex.test(clean)) {
-    return null;
-  }
-  if (clean.startsWith('09')) {
-    return `+639${clean.slice(2)}`;
-  }
-  if (clean.startsWith('+639')) {
-    return clean;
-  }
-  return null;
 }
 
 /**

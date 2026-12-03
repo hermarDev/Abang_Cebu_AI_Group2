@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { LogoutLink } from "@/components/ui/LogoutLink";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
-import { normalizePhilippineAccountMobile } from "@/lib/phone-number";
+import { normalizePhilippineMobile } from "@/lib/phone-number";
 import { validatePasswordStrength } from "@/types/auth";
 import { prepareAvatar } from "./prepare-avatar";
 import { removeAccountAvatar, updateAccountAvatar, updateAccountPassword, updateAccountProfile, type AccountActionResult, type AvatarActionResult } from "./actions";
@@ -25,7 +25,7 @@ type AccountProfile = {
 };
 
 function displayPhone(value: string | null) {
-  const normalized = value ? normalizePhilippineAccountMobile(value) : null;
+  const normalized = value ? normalizePhilippineMobile(value) : null;
   return normalized ? `0${normalized.slice(3)}` : value ?? "";
 }
 
@@ -143,7 +143,7 @@ export function AccountSettingsForm({ profile }: { profile: AccountProfile }) {
   const [avatarPending, startAvatarTransition] = useTransition();
   const avatarInput = useRef<HTMLInputElement>(null);
   const normalizedFullName = fullName.trim().replace(/\s+/g, " ");
-  const phoneIsValid = !phoneNumber.trim() || phoneNumber === savedProfile.phoneNumber || (/^09\d{9}$/.test(phoneNumber) && normalizePhilippineAccountMobile(phoneNumber) !== null);
+  const phoneIsValid = !phoneNumber.trim() || phoneNumber === savedProfile.phoneNumber || (/^09\d{9}$/.test(phoneNumber) && normalizePhilippineMobile(phoneNumber) !== null);
   const hasProfileChanges = normalizedFullName !== savedProfile.fullName || phoneNumber !== savedProfile.phoneNumber;
 
   useEffect(() => () => {

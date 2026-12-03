@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizePhilippineMobile, validateRegistration } from "./validation";
+import { normalizePhilippineMobile } from "@/lib/phone-number";
+import { validateRegistration } from "./validation";
 
 describe("normalizePhilippineMobile", () => {
   it.each([
@@ -24,6 +25,16 @@ describe("validateRegistration", () => {
     phoneNumber: "09171234567",
     preferredLandmark: " USC Talamban ",
   };
+
+  it.each(["09171234567", "9171234567", "+639171234567", "639171234567", "+63 (917) 123-4567"])(
+    "registers %s in E.164",
+    (phoneNumber) => {
+      expect(validateRegistration({ ...validPayload, phoneNumber })).toMatchObject({
+        ok: true,
+        value: { phoneNumber: "+639171234567" },
+      });
+    },
+  );
 
   it("normalizes valid payload fields and PH mobile", () => {
     expect(validateRegistration(validPayload)).toEqual({
