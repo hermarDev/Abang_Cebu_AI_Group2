@@ -190,7 +190,7 @@ function form(phone: string) {
 describe("account Philippine mobile number", () => {
   beforeEach(() => { fixture.profile = { full_name: "Test User", phone_number: null, avatar_url: null }; fixture.update.mockClear(); });
 
-  it.each(["09123456789", "9123456789", "+639123456789", "912 345 6789"])("saves %s in E.164", async (number) => {
+  it.each(["09123456789", "9123456789", "+639123456789", "912 345 6789", "639123456789", "+63 (912) 345-6789"])("saves %s in E.164", async (number) => {
     const result = await updateAccountProfile(form(number));
     expect(result.success).toBe(true);
     expect(fixture.profile.phone_number).toBe("+639123456789");

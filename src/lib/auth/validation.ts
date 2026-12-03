@@ -1,3 +1,4 @@
+import { normalizePhilippineMobile } from "@/lib/phone-number";
 import { validatePasswordStrength } from "@/types/auth";
 import type { RegisterPayload, RegisterableRole } from "@/types/auth";
 
@@ -8,14 +9,6 @@ export type RegistrationValidation =
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const namePattern = /^[\p{L}\p{M} .'-]+$/u;
 const landmarkPattern = /^[\p{L}\p{M}\p{N} .,'#()/-]+$/u;
-
-export function normalizePhilippineMobile(value: string): string | null {
-  const digits = value.replace(/[\s()-]/g, "");
-  if (/^09\d{9}$/.test(digits)) return `+63${digits.slice(1)}`;
-  if (/^639\d{9}$/.test(digits)) return `+${digits}`;
-  if (/^\+639\d{9}$/.test(digits)) return digits;
-  return null;
-}
 
 export function validateRegistration(payload: unknown): RegistrationValidation {
   const input = typeof payload === "object" && payload !== null && !Array.isArray(payload)

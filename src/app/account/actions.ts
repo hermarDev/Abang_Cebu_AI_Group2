@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { normalizePhilippineAccountMobile } from "@/lib/phone-number";
+import { normalizePhilippineMobile } from "@/lib/phone-number";
 import { createClient } from "@/lib/supabase/server";
 import { PROFILE_AVATAR_BUCKET, invalidateProfileAvatarCache, signProfileAvatar } from "@/lib/profile-avatar";
 import { invalidateProfileCache } from "@/lib/supabase/profile";
@@ -62,7 +62,7 @@ export async function updateAccountProfile(formData: FormData): Promise<AccountA
   if (profileReadError || !currentProfile) return { success: false, message: "We couldn’t load your profile. Please try again." };
   const phoneNumber = phoneInput === currentProfile.phone_number
     ? currentProfile.phone_number
-    : phoneInput ? normalizePhilippineAccountMobile(phoneInput) : null;
+    : phoneInput ? normalizePhilippineMobile(phoneInput) : null;
   if (phoneInput && !phoneNumber) return { success: false, message: "Enter a Philippine mobile number, such as 0912 345 6789." };
   if (currentProfile.full_name === fullName && (currentProfile.phone_number ?? null) === phoneNumber) {
     return { success: true, message: "No changes to save.", profile: { fullName: currentProfile.full_name, phoneNumber: currentProfile.phone_number } };

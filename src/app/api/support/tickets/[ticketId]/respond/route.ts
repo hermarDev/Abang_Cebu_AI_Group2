@@ -36,12 +36,12 @@ export async function POST(request: Request, context: Context) {
   }
 
   const body = await readJsonObject(request);
-  if (!body) {
+  if (!body || typeof body.operationId !== "string" || typeof body.response !== "string") {
     return reply({ error: "Invalid request body." }, 400);
   }
 
-  const operationId = String(body.operationId ?? "");
-  const responseText = String(body.response ?? "").trim();
+  const operationId = body.operationId.trim();
+  const responseText = body.response.trim();
 
   if (!uuidPattern.test(operationId) || responseText.length < 5 || responseText.length > 2000) {
     return reply({ error: "Provide a valid operation ID and a response between 5 and 2,000 characters." }, 400);

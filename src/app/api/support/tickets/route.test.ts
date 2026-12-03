@@ -132,6 +132,33 @@ describe("POST /api/support/tickets", () => {
     );
   });
 
+  it.each([
+    ["application/json", "[]", "Invalid JSON request body."],
+    ["multipart/form-data", "missing boundary", "Invalid form data submission."],
+  ])("returns the existing 400 error for invalid %s", async (contentType, body, error) => {
+    const response = await POST(new Request("http://localhost/api/support/tickets", {
+      method: "POST",
+      headers: { "content-type": contentType, "x-forwarded-for": nextIp() },
+      body,
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid UTF-8 in JSON before submitting a ticket", async () => {
+    const body = new TextEncoder().encode(JSON.stringify({ ...validPayload, subject: "Invalid subject" }));
+    body[body.indexOf("I".charCodeAt(0))] = 0xff;
+    const response = await POST(new Request("http://localhost/api/support/tickets", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
+      body,
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Invalid JSON request body." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it("rejects oversized JSON body with 413 before parsing", async () => {
     const req = new Request("http://localhost/api/support/tickets", {
       method: "POST",
