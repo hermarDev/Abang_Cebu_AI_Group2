@@ -5,7 +5,6 @@ vi.mock("@/components/ui/AppToaster", () => ({ notify: vi.fn() }));
 
 import {
   SupportDeskQueue,
-  SupportTicketRow,
   loadSupportDeskTickets,
   submitSupportAction,
   type SupportDeskTicket,
@@ -26,12 +25,9 @@ const ticket: SupportDeskTicket = {
   createdAt: "2026-11-14T01:00:00Z",
 };
 
-const row = (t: SupportDeskTicket) =>
-  renderToStaticMarkup(
-    <ul>
-      <SupportTicketRow ticket={t} onAct={() => {}} />
-    </ul>,
-  );
+
+import { TicketDetails, ticketActions, ticketLock } from "./TicketDetails";
+import { loadAbuseReports, submitAbuseReportAction } from "./SupportDeskAbuseReports";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -40,12 +36,12 @@ describe("SupportDeskQueue", () => {
     const html = renderToStaticMarkup(
       <SupportDeskQueue userId="supp-1" initialStatus="awaiting_landlord" />,
     );
-    for (const tab of ["Open", "In Progress", "Awaiting Landlord", "Escalated", "Resolved", "All"]) {
+    for (const tab of ["Open", "In Progress", "Awaiting Landlord", "Escalated", "Resolved", "Dismissed", "All"]) {
       expect(html).toContain(tab);
     }
     expect(html).toMatch(/aria-pressed="true"[^>]*>Awaiting Landlord/);
-    expect(html).toContain('aria-label="Search complaints"');
-    expect(html).toContain('placeholder="Search subject, requester, or landlord…"');
+    expect(html).toContain('aria-label="Search tickets"');
+    expect(html).toContain('placeholder="Search tickets…"');
     expect(html).toContain("animate-pulse");
   });
 
@@ -60,31 +56,93 @@ describe("SupportDeskQueue", () => {
     );
     expect(html).toContain("SUP-01042");
     expect(html).toContain("Threatening message from landlord");
-    expect(html).not.toContain("animate-pulse");
+    expect(html).not.toContain('aria-label="Loading tickets"');
   });
 
-  it("renders ticket details, optional ticketNumber badge, and action buttons for open tickets", () => {
-    const openHtml = row({ ...ticket, ticketNumber: "SUP-01042" });
-    expect(openHtml).toContain("SUP-01042");
-    expect(openHtml).toContain("Threatening message from landlord");
-    expect(openHtml).toContain("Juan Dela");
-    expect(openHtml).toContain("Pedro Landlord");
-    expect(openHtml).toContain("Request Landlord Response");
-    expect(openHtml).toMatch(/Mark Settled (&amp;|&) Resolved/);
-    expect(openHtml).toContain("Escalate to Admin");
+  it("keeps claim one-click and distinguishes dismissal, reply, and resolution", () => {
+    const actions = ticketActions(ticket);
+    expect(actions.map(({ id }) => id)).toEqual(["claim", "reply", "request_landlord_response", "resolve", "dismiss", "escalate_to_admin"]);
+    expect(actions.find(({ id }) => id === "claim")?.noteLabel).toBeUndefined();
+    expect(actions.find(({ id }) => id === "reply")?.noteLabel).toBe("Reply to requester");
+    expect(actions.find(({ id }) => id === "resolve")?.warning).toBeUndefined();
+    expect(actions.find(({ id }) => id === "dismiss")?.warning).toContain("dismissed");
   });
 
-  it("hides request landlord button when already awaiting landlord", () => {
-    const awaitingHtml = row({
+  it("limits landlord inquiries to a known landlord and eligible statuses", () => {
+    const landlordless = { ...ticket, reportedLandlordId: null };
+    expect(ticketActions(landlordless).map(({ id }) => id)).not.toContain("request_landlord_response");
+    expect(ticketActions({ ...landlordless, relatedListingLandlordId: "listing-owner" }).map(({ id }) => id)).toContain("request_landlord_response");
+    expect(ticketActions({ ...ticket, status: "awaiting_landlord" }).map(({ id }) => id)).toEqual(["reply", "resolve", "dismiss", "escalate_to_admin"]);
+    const html = renderToStaticMarkup(<TicketDetails ticket={landlordless} openAttachment={vi.fn()} />);
+    expect(html).not.toMatch(/<input|UUID/);
+  });
+
+  it.each(["escalated", "resolved", "closed"])("locks actions when %s", (status) => {
+    expect(ticketActions({ ...ticket, status })).toEqual([]);
+    expect(ticketLock(status)).toMatch(/actions are locked/);
+  });
+
+  it("sorts activity by event time and renders notes without fabricated dates", () => {
+    const html = renderToStaticMarkup(<TicketDetails ticket={{
       ...ticket,
-      status: "awaiting_landlord",
-      landlordInquiryNote: "Please clarify lock replacement policy",
-    });
-    expect(awaitingHtml).toContain("Inquiry sent to landlord:");
-    expect(awaitingHtml).toContain("Please clarify lock replacement policy");
-    expect(awaitingHtml).not.toContain("Request Landlord Response");
-    expect(awaitingHtml).toMatch(/Mark Settled (&amp;|&) Resolved/);
-    expect(awaitingHtml).toContain("Escalate to Admin");
+      status: "closed",
+      relatedListingTitle: "Garden flat",
+      claimedAt: "2026-11-14T02:00:00Z",
+      supportReply: "We are reviewing your ticket.",
+      supportRepliedAt: "2026-11-14T05:00:00Z",
+      landlordInquiryNote: "Please confirm the timeline.",
+      landlordInquirySentAt: "2026-11-14T03:00:00Z",
+      landlordResponse: "Change is scheduled for Monday.",
+      landlordRespondedAt: "2026-11-14T04:00:00Z",
+      escalationReason: "Review requested for account action.",
+      escalatedToAdminAt: "2026-11-14T06:00:00Z",
+      adminResponse: "Reviewed by Admin.",
+      resolvedAt: "2026-11-14T07:00:00Z",
+      supportResolutionNote: "Duplicate ticket.",
+    }} openAttachment={vi.fn()} />);
+    expect(html).toContain("Garden flat");
+    expect(html).toContain("Activity timeline");
+    expect(html).toMatch(/Submitted.*Claimed.*Landlord inquiry sent.*Landlord reply.*Support reply.*Escalated to Admin.*Reviewed by Admin.*Duplicate ticket/);
+    expect(html).toContain("Please confirm the timeline.");
+  });
+
+  it("selects the reports view and uses the linked ticket's actual status", () => {
+    const reports = renderToStaticMarkup(<SupportDeskQueue userId="supp-1" initialView="reports" highlightReportId="report-1" />);
+    expect(reports).toMatch(/aria-pressed="true"[^>]*>Abuse Reports/);
+    const tickets = renderToStaticMarkup(<SupportDeskQueue userId="supp-1" initialStatus="open" initialLoaded
+      initialTickets={[{ ...ticket, status: "closed" }]} highlightTicketId={ticket.id} />);
+    expect(tickets).toMatch(/aria-pressed="true"[^>]*>Dismissed/);
+    expect(tickets).toMatch(/id="queue-record-t-1"[^>]*border-l-action/);
+    expect(tickets).toContain("Inspect");
+  });
+
+  it("sends one-click claim and review without a note and keeps reply and dismissal distinct", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+    const operationId = "88100000-0000-4000-8000-000000000001";
+    await submitSupportAction("supp-1", "t-1", { operationId, action: "claim" });
+    await submitAbuseReportAction("supp-1", "r-1", { operationId, action: "start_review" });
+    await submitSupportAction("supp-1", "t-1", { operationId, action: "reply", note: "Support reply" });
+    await submitSupportAction("supp-1", "t-1", { operationId, action: "dismiss", note: "Duplicate case" });
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+      { operationId, action: "claim" },
+      { operationId, action: "start_review" },
+      { operationId, action: "reply", note: "Support reply" },
+      { operationId, action: "dismiss", note: "Duplicate case" },
+    ]);
+  });
+
+  it("loads abuse reports across pages for counts and deep links", async () => {
+    const batch = Array.from({ length: 100 }, (_, index) => ({ id: `r-${index}` }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ reports: batch }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ reports: [{ id: "r-100" }] }) });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await loadAbuseReports("supp-1", new AbortController().signal)).toHaveLength(101);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/support-desk/reports?status=all&limit=100&offset=0",
+      "/api/support-desk/reports?status=all&limit=100&offset=100",
+    ]);
   });
 
   it("submits action with operationId and payload to api", async () => {

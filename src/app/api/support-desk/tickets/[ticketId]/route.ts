@@ -13,6 +13,9 @@ import {
 type Context = { params: Promise<{ ticketId: string }> };
 
 const VALID_ACTIONS = [
+  "claim",
+  "reply",
+  "dismiss",
   "request_landlord_response",
   "resolve",
   "escalate_to_admin",
@@ -64,15 +67,27 @@ export async function POST(request: Request, context: Context) {
 
   const operationId = input.operationId;
   const action = input.action;
-  const note = input.note;
+  const note = typeof input.note === "string" ? input.note.trim() : "";
   const reportedLandlordId = input.reportedLandlordId ?? null;
   const recommendedAdminAction = input.recommendedAdminAction ?? null;
+
+  let validNote: boolean;
+  switch (action) {
+    case "claim":
+      validNote = input.note == null || typeof input.note === "string";
+      break;
+    case "reply":
+      validNote = note.length >= 5 && note.length <= 2000;
+      break;
+    default:
+      validNote = validReason(note);
+  }
 
   if (
     !validUuid(operationId) ||
     typeof action !== "string" ||
     !VALID_ACTIONS.includes(action as (typeof VALID_ACTIONS)[number]) ||
-    !validReason(note)
+    !validNote
   ) {
     return jsonError("Invalid ticket action parameters.", 400);
   }
@@ -93,7 +108,7 @@ export async function POST(request: Request, context: Context) {
     p_ticket_id: ticketId,
     p_operation_id: operationId,
     p_action: action,
-    p_note: typeof note === "string" ? note.trim() : "",
+    p_note: note,
     p_reported_landlord_id: reportedLandlordId,
     p_recommended_admin_action: recommendedAdminAction,
   });

@@ -25,7 +25,7 @@ const workspaceLoadings = [
   ["verification queue", VerificationQueueLoading, "Loading verification queue"],
   ["verification dashboard", VerificationDashboardLoading, "Loading verification dashboard"],
   ["support dashboard", SupportDeskDashboardLoading, "Loading support desk"],
-  ["support tickets", SupportDeskTicketsLoading, "Loading support tickets"],
+  ["support queue", SupportDeskTicketsLoading, "Loading support queue"],
   ["admin accounts", AdminAccountsLoading, "Loading accounts"],
   ["admin audit", AdminAuditLoading, "Loading audit log"],
   ["admin reports", AdminReportsLoading, "Loading reports"],

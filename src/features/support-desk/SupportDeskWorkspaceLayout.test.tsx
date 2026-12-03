@@ -31,14 +31,14 @@ describe("SupportDeskWorkspaceLayout", () => {
     expect(html).toContain('aria-label="Support navigation"');
     for (const [label, href] of [
       ["Overview", "/support-desk/dashboard"],
-      ["Complaints queue", "/support-desk/tickets"],
+      ["Support queue", "/support-desk/tickets"],
       ["Help Center", "/help"],
       ["Account settings", "/account"],
     ]) {
       expect(html).toMatch(new RegExp(`aria-label="${label}"[^>]*href="${href}"`));
     }
     expect(html).toMatch(/aria-label="Notifications, 2 unread"[^>]*href="\/notifications"/);
-    expect(html).toMatch(/aria-label="Complaints queue" aria-current="page"/);
+    expect(html).toMatch(/aria-label="Support queue" aria-current="page"/);
   });
 
   it("renders header with AbangCebu · Customer Support branding and notification bell", () => {

@@ -32,8 +32,6 @@ export function verifyGuestSupportToken(token: string, expectedHash: string | nu
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export { readBoundedBody } from "@/server/bounded-body";
-
 export function mapSupportTicketRow(row: Record<string, unknown>): SupportTicketRecord {
   const rawAttachments = row.attachments;
   const attachments: SupportAttachmentMeta[] = Array.isArray(rawAttachments)

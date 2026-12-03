@@ -1,6 +1,6 @@
 import { adminRpc, jsonError, jsonOk, pageParams, requireActiveAdmin } from "@/server/admin-access";
 
-const STATUSES = ["open", "in_review", "resolved", "dismissed", "all"];
+const STATUSES = ["open", "in_review", "escalated", "resolved", "dismissed", "all"];
 
 export async function GET(request: Request) {
   const session = await requireActiveAdmin(request);

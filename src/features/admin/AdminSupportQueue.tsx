@@ -204,7 +204,7 @@ export function AdminSupportQueue({
   initialTicketId?: string;
 }) {
   const [status, setStatus] = useState(
-    statusTabs.some((t) => t.value === initialStatus) ? initialStatus! : initialTicketId ? "all" : "open",
+    statusTabs.some((t) => t.value === initialStatus) ? initialStatus! : initialTicketId ? "all" : "escalated",
   );
   const [category, setCategory] = useState("all");
   const [searchInput, setSearchInput] = useState("");

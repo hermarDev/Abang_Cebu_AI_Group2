@@ -26,7 +26,9 @@ export const requireActiveSupportOrAdmin = createRoleGuard({
 
 export type KnownSupportDeskRpc =
   | "support_desk_list_tickets"
-  | "support_desk_act_on_ticket";
+  | "support_desk_act_on_ticket"
+  | "support_desk_list_abuse_reports"
+  | "support_desk_act_on_abuse_report";
 
 export function supportDeskRpc(
   supabase: unknown,

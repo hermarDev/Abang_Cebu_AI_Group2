@@ -46,6 +46,15 @@ describe("AdminSupportQueue", () => {
     expect(html).toContain("Closed");
   });
 
+  it.each([
+    [{}, "Escalated"],
+    [{ initialStatus: "open" }, "Open"],
+    [{ initialTicketId: sampleTicket.id }, "All"],
+  ] as const)("selects the initial status for %j", (props, label) => {
+    const html = renderToStaticMarkup(<AdminSupportQueue userId="admin-1" {...props} />);
+    expect(html).toMatch(new RegExp(`<button[^>]*aria-pressed="true"[^>]*>${label}</button>`));
+  });
+
   it("renders ticket details, badges, attachments, and update button", () => {
     const html = renderToStaticMarkup(
       <ul>

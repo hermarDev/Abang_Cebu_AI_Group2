@@ -15,7 +15,7 @@ const linkGroups: WorkspaceNavGroup[] = [
     label: "Workspace",
     links: [
       { href: "/support-desk/dashboard", label: "Overview", Icon: LayoutDashboard },
-      { href: "/support-desk/tickets", label: "Complaints queue", Icon: Headset },
+      { href: "/support-desk/tickets", label: "Support queue", Icon: Headset },
     ],
   },
   { label: "Communication", links: [{ href: "/notifications", label: "Notifications", Icon: Bell }] },
@@ -25,7 +25,7 @@ const linkGroups: WorkspaceNavGroup[] = [
 
 const mobileLinks = [
   { href: "/support-desk/dashboard", label: "Overview", Icon: LayoutDashboard },
-  { href: "/support-desk/tickets", label: "Complaints", Icon: Headset },
+  { href: "/support-desk/tickets", label: "Queue", Icon: Headset },
   { href: "/help", label: "Help", Icon: CircleHelp },
   { href: "/account", label: "Account", Icon: UserRound },
 ];
