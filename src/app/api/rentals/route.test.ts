@@ -175,6 +175,7 @@ describe("GET /api/rentals", () => {
     });
 
     it("caches signed photo URLs across requests without re-signing", async () => {
+      vi.stubEnv("VITEST", "");
       rpc.mockResolvedValue({ data: [row("p1", "approved", [photo])], error: null });
       const first = await (await GET()).json();
       const second = await (await GET()).json();
