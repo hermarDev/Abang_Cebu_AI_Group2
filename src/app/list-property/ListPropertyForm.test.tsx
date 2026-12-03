@@ -42,6 +42,7 @@ vi.mock("./draft-save-client", () => ({ executeDraftSave: hooks.save }));
 import { notify } from "@/components/ui/AppToaster";
 import { ListPropertyForm, getRentOutlierWarning } from "./ListPropertyForm";
 import { PermitUploadSection, PropertyPhotosSection } from "./PropertyMediaSections";
+import { ListingProgress, ListingReview } from "./listing-form-sections";
 
 type Element = ReactElement<Record<string, unknown>>;
 const fields: Record<string, string> = {};
@@ -59,11 +60,21 @@ const fakeForm = {
   },
 };
 
+function listingSectionChildren(element: Element): ReactNode {
+  if (element.type === ListingProgress) {
+    return ListingProgress(element.props as Parameters<typeof ListingProgress>[0]);
+  }
+  if (element.type === ListingReview) {
+    return ListingReview(element.props as Parameters<typeof ListingReview>[0]);
+  }
+  return element.props.children as ReactNode;
+}
+
 function walk(node: ReactNode, visit: (element: Element) => void) {
   if (Array.isArray(node)) { node.forEach((child) => walk(child, visit)); return; }
   if (!isValidElement<Record<string, unknown>>(node)) return;
   visit(node);
-  walk(node.props.children as ReactNode, visit);
+  walk(listingSectionChildren(node), visit);
   if (node.type === PropertyPhotosSection) {
     walk(PropertyPhotosSection(node.props as Parameters<typeof PropertyPhotosSection>[0]), visit);
   } else if (node.type === PermitUploadSection) {
@@ -73,7 +84,7 @@ function walk(node: ReactNode, visit: (element: Element) => void) {
 function text(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(text).join("");
-  return isValidElement<Record<string, unknown>>(node) ? text(node.props.children as ReactNode) : "";
+  return isValidElement<Record<string, unknown>>(node) ? text(listingSectionChildren(node)) : "";
 }
 function render() {
   hooks.cursor = 0;
