@@ -84,10 +84,6 @@ export function checkRateLimit(
   return reply({ error: message, retryAfterSeconds }, 429, { "Retry-After": String(retryAfterSeconds) });
 }
 
-export function createRateLimited(limiter: ReturnType<typeof createRateLimiter>, message: string) {
-  return (request: Request, actor: string) => checkRateLimit(limiter, request, actor, message);
-}
-
 export async function readJsonObject(request: Request) {
   const parsed = await readBoundedJson(request);
   if (!parsed.ok) return null;

@@ -20,9 +20,9 @@ const INITIAL_STATUS_VALUES = new Set([
 export default async function SupportDeskTicketsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string }>;
+  searchParams?: Promise<{ status?: string; view?: string; ticketId?: string; reportId?: string }>;
 }) {
-  const { status } = (await searchParams) ?? {};
+  const { status, view, ticketId, reportId } = (await searchParams) ?? {};
   const { user, profile, profileError } = await loadProfile();
   if (!user) redirect("/login?next=%2Fsupport-desk%2Ftickets");
 
@@ -62,6 +62,9 @@ export default async function SupportDeskTicketsPage({
         initialStatus={initialStatus}
         initialTickets={initialTickets}
         initialLoaded={initialLoaded}
+        initialView={view === "reports" ? "reports" : "tickets"}
+        highlightTicketId={ticketId ?? null}
+        highlightReportId={reportId ?? null}
       />
     </SupportDeskWorkspaceLayout>
   );

@@ -35,8 +35,8 @@ describe("GET /api/admin/reports", () => {
   });
   it("200 with reports and mapped filters", async () => {
     mocks.rpc.mockResolvedValue({ data: [{ id: "r1" }], error: null });
-    expect(await (await get("?status=resolved&limit=5&offset=2")).json()).toEqual({ reports: [{ id: "r1" }] });
-    expect(mocks.rpc).toHaveBeenCalledWith("admin_list_abuse_reports", { p_status: "resolved", p_limit: 5, p_offset: 2 });
+    expect(await (await get("?status=escalated&limit=5&offset=2")).json()).toEqual({ reports: [{ id: "r1" }] });
+    expect(mocks.rpc).toHaveBeenCalledWith("admin_list_abuse_reports", { p_status: "escalated", p_limit: 5, p_offset: 2 });
     await get();
     expect(mocks.rpc).toHaveBeenLastCalledWith("admin_list_abuse_reports", { p_status: null, p_limit: 50, p_offset: 0 });
   });

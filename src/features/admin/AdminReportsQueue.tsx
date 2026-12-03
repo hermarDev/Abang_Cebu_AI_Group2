@@ -136,6 +136,11 @@ export function ReportRow({
         <span className="font-medium text-foreground">{report.targetUserName?.trim() || "Unknown"}</span>
       </p>
       <p className="m-0 whitespace-pre-wrap break-words">{report.details}</p>
+      {report.escalationReason && !report.isEscalatedSupportTicket && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+          <span className="font-semibold">Escalated by Customer Support:</span> {report.escalationReason}
+        </div>
+      )}
       {report.resolutionNote && (
         <p className="m-0 text-sm text-muted-foreground">Resolution note: {report.resolutionNote}</p>
       )}
@@ -277,7 +282,9 @@ export function AdminReportsQueue({ userId, initialStatus }: { userId: string; i
     (async () => {
       setReports(null);
       setError(null);
-      const result = await adminCall<{ reports?: AdminReport[] }>(`/api/admin/reports?status=${status}`, userId, undefined, abort.signal);
+      // Active Admin queue only shows reports escalated by Customer Support.
+      const apiStatus = status === "open" ? "escalated" : status;
+      const result = await adminCall<{ reports?: AdminReport[] }>(`/api/admin/reports?status=${apiStatus}`, userId, undefined, abort.signal);
       if (abort.signal.aborted) return;
       let combined: AdminReport[] = [];
       if (result.ok) {

@@ -1,17 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Paperclip } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { notify } from "@/components/ui/AppToaster";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Empty } from "@/components/ui/Empty";
 import { Input } from "@/components/ui/Input";
+import { MediaPreviewModal } from "@/components/ui/MediaPreviewModal";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Select } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { statusBadgeVariant } from "@/features/admin/status-badge";
+import { SupportDeskAbuseReports } from "./SupportDeskAbuseReports";
 
 export type SupportDeskTicket = {
   id: string;
@@ -92,27 +95,43 @@ export async function submitSupportAction(
 
 export function SupportTicketRow({
   ticket,
+  highlighted = false,
   onAct,
+  onOpenAttachment,
 }: {
   ticket: SupportDeskTicket;
+  highlighted?: boolean;
   onAct: (ticket: SupportDeskTicket, action: SupportActionType) => void;
+  onOpenAttachment?: (ticketId: string, storagePath: string) => void;
 }) {
   const isAwaiting = ticket.status === "awaiting_landlord";
+  const isEscalated = ticket.status === "escalated";
   const isClosed = ticket.status === "resolved" || ticket.status === "closed";
+  const canAct = !isClosed && !isEscalated;
+  const attachments = Array.isArray(ticket.attachments)
+    ? (ticket.attachments as Array<{ storagePath?: string; fileName?: string }>).filter((a) => a?.storagePath)
+    : [];
 
   return (
-    <li className="grid gap-3 rounded-xl border border-border bg-card p-4 transition hover:border-action/30">
-      <div className="flex flex-wrap items-center gap-2">
-        {ticket.ticketNumber && (
-          <span className="font-mono text-xs font-bold text-foreground">{ticket.ticketNumber}</span>
-        )}
-        <Badge variant={statusBadgeVariant(ticket.status)}>{label(ticket.status)}</Badge>
-        <Badge variant="outline">{label(ticket.category)}</Badge>
-        <Badge variant={ticket.priority === "urgent" || ticket.priority === "high" ? "destructive" : "outline"}>
-          {label(ticket.priority)}
-        </Badge>
+    <li
+      id={`ticket-${ticket.id}`}
+      className={`grid gap-3 rounded-xl border bg-card p-4 transition ${
+        highlighted ? "border-action ring-2 ring-action/20" : "border-border hover:border-action/30"
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {ticket.ticketNumber && (
+            <span className="font-mono text-xs font-bold text-foreground">{ticket.ticketNumber}</span>
+          )}
+          <Badge variant={statusBadgeVariant(ticket.status)}>{label(ticket.status)}</Badge>
+          <Badge variant="outline">{label(ticket.category)}</Badge>
+          <Badge variant={ticket.priority === "urgent" || ticket.priority === "high" ? "destructive" : "outline"}>
+            {label(ticket.priority)}
+          </Badge>
+        </div>
         <span className="text-xs text-muted-foreground">
-          {new Date(ticket.createdAt).toLocaleDateString()}
+          {new Date(ticket.createdAt).toLocaleString()}
         </span>
       </div>
 
@@ -124,16 +143,44 @@ export function SupportTicketRow({
           <span className="font-medium text-foreground">
             {ticket.requesterName || "Anonymous"} ({ticket.requesterEmail || "No email"})
           </span>
+          {ticket.requesterRole && (
+            <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs capitalize text-foreground">
+              {ticket.requesterRole.replace(/_/g, " ")}
+            </span>
+          )}
         </p>
-        <p className="m-0">
-          Reported Landlord:{" "}
-          <span className="font-medium text-foreground">
-            {ticket.reportedLandlordName || ticket.reportedLandlordId || "None"}
-          </span>
-        </p>
+        {(ticket.reportedLandlordName || ticket.reportedLandlordId) && (
+          <p className="m-0">
+            Reported Landlord:{" "}
+            <span className="font-medium text-foreground">
+              {ticket.reportedLandlordName || ticket.reportedLandlordId}
+            </span>
+          </p>
+        )}
+        {ticket.relatedListingId && (
+          <p className="m-0 text-xs">
+            Listing ID: <span className="font-mono text-foreground">{ticket.relatedListingId}</span>
+          </p>
+        )}
       </div>
 
       <p className="m-0 whitespace-pre-wrap break-words text-sm">{ticket.description}</p>
+
+      {attachments.length > 0 && onOpenAttachment && (
+        <div className="flex flex-wrap gap-2">
+          {attachments.map((att) => (
+            <button
+              key={att.storagePath}
+              type="button"
+              onClick={() => onOpenAttachment(ticket.id, att.storagePath!)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Paperclip size={14} aria-hidden="true" />
+              <span className="max-w-48 truncate">{att.fileName || "Attachment"}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {ticket.landlordInquiryNote && (
         <div className="rounded-lg border border-border/80 bg-muted/40 p-3 text-xs">
@@ -156,6 +203,13 @@ export function SupportTicketRow({
         </div>
       )}
 
+      {ticket.adminResponse && (
+        <div className="rounded-lg border border-action/30 bg-action/5 p-3 text-xs">
+          <span className="font-semibold text-foreground">Admin response:</span>{" "}
+          {ticket.adminResponse}
+        </div>
+      )}
+
       {ticket.escalationReason && (
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
           <span className="font-semibold">Escalated to Admin:</span> {ticket.escalationReason}
@@ -163,7 +217,7 @@ export function SupportTicketRow({
         </div>
       )}
 
-      {!isClosed && (
+      {canAct && (
         <div className="flex flex-wrap gap-2 pt-1">
           {!isAwaiting && (
             <Button
@@ -236,12 +290,20 @@ export function SupportDeskQueue({
   initialStatus = "open",
   initialTickets,
   initialLoaded = false,
+  initialView = "tickets",
+  highlightTicketId = null,
+  highlightReportId = null,
 }: {
   userId: string;
   initialStatus?: string;
   initialTickets?: SupportDeskTicket[];
   initialLoaded?: boolean;
+  initialView?: "tickets" | "reports";
+  highlightTicketId?: string | null;
+  highlightReportId?: string | null;
 }) {
+  const [view, setView] = useState<"tickets" | "reports">(initialView);
+  const [previewAttachment, setPreviewAttachment] = useState<{ url: string; title: string; mimeType?: string | null } | null>(null);
   const resolvedInitialStatus = tabs.some((t) => t.value === initialStatus) ? initialStatus! : "open";
   const [status, setStatus] = useState(resolvedInitialStatus);
   const [search, setSearch] = useState("");
@@ -333,13 +395,59 @@ export function SupportDeskQueue({
     setReloadKey((k) => k + 1);
   };
 
+  const openAttachment = async (ticketId: string, storagePath: string) => {
+    try {
+      const res = await fetch(
+        `/api/support/tickets/${encodeURIComponent(ticketId)}/attachments?path=${encodeURIComponent(storagePath)}`,
+        { headers: { "x-expected-user-id": userId } },
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.signedUrl) {
+        notify("error", "support-attachment-open", json.error || "Attachment could not be opened.");
+        return;
+      }
+      setPreviewAttachment({
+        url: json.signedUrl,
+        title: typeof json.fileName === "string" ? json.fileName : "Attachment",
+        mimeType: typeof json.mimeType === "string" ? json.mimeType : null,
+      });
+    } catch {
+      notify("error", "support-attachment-open", "Attachment could not be opened.");
+    }
+  };
+
   const totalPages = tickets ? Math.max(1, Math.ceil(tickets.length / pageSize)) : 1;
   const validPage = Math.min(page, totalPages);
   const paginatedTickets = tickets ? tickets.slice((validPage - 1) * pageSize, validPage * pageSize) : [];
 
   return (
     <section aria-label="Support desk queue" className="grid gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div role="tablist" aria-label="Queue type" className="flex flex-wrap gap-2 border-b border-border pb-3">
+        <Button
+          role="tab"
+          aria-selected={view === "tickets"}
+          size="sm"
+          variant={view === "tickets" ? "primary" : "outline"}
+          onClick={() => setView("tickets")}
+        >
+          Support Tickets
+        </Button>
+        <Button
+          role="tab"
+          aria-selected={view === "reports"}
+          size="sm"
+          variant={view === "reports" ? "primary" : "outline"}
+          onClick={() => setView("reports")}
+        >
+          Abuse Reports
+        </Button>
+      </div>
+
+      {view === "reports" ? (
+        <SupportDeskAbuseReports userId={userId} highlightReportId={highlightReportId} />
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
           {tabs.map((t) => (
             <Button
@@ -388,7 +496,13 @@ export function SupportDeskQueue({
         <>
           <ul className="m-0 grid list-none gap-3 p-0">
             {paginatedTickets.map((t) => (
-              <SupportTicketRow key={t.id} ticket={t} onAct={openAction} />
+              <SupportTicketRow
+                key={t.id}
+                ticket={t}
+                highlighted={highlightTicketId === t.id}
+                onAct={openAction}
+                onOpenAttachment={(tid, path) => void openAttachment(tid, path)}
+              />
             ))}
           </ul>
           <Pagination
@@ -400,6 +514,16 @@ export function SupportDeskQueue({
           />
         </>
       )}
+        </>
+      )}
+
+      <MediaPreviewModal
+        open={Boolean(previewAttachment)}
+        onClose={() => setPreviewAttachment(null)}
+        url={previewAttachment?.url ?? null}
+        title={previewAttachment?.title ?? "Attachment"}
+        mimeType={previewAttachment?.mimeType}
+      />
 
       <Modal
         open={!!dialogTicket && !!dialogAction}

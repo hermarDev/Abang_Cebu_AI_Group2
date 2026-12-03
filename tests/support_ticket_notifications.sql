@@ -183,7 +183,7 @@ BEGIN
   END IF;
 END $$;
 
--- TEST 5: Abuse reports notify active admins but do not notify active customer support.
+-- TEST 5: Abuse reports notify active customer support first (not admin), and escalating notifies active admin.
 INSERT INTO public.abuse_reports(
   id, operation_id, reporter_id, target_type, target_user_id, category, details
 ) VALUES (
@@ -200,20 +200,56 @@ DO $$
 DECLARE
   v_admin_count integer;
   v_cs_active_count integer;
+  v_cs_suspended_count integer;
+  v_link text;
 BEGIN
   SELECT
     count(*) FILTER (WHERE recipient_id = 'e1100000-0000-4000-8000-000000000002'),
     count(*) FILTER (WHERE recipient_id IN (
       'e1100000-0000-4000-8000-000000000003',
       'e1100000-0000-4000-8000-000000000006'
-    ))
-  INTO v_admin_count, v_cs_active_count
+    )),
+    count(*) FILTER (WHERE recipient_id = 'e1100000-0000-4000-8000-000000000004'),
+    min(link)
+  INTO v_admin_count, v_cs_active_count, v_cs_suspended_count, v_link
   FROM public.notifications
   WHERE entity_type = 'report'
     AND entity_id = 'e4400000-0000-4000-8000-000000000001';
-  IF v_admin_count <> 1 OR v_cs_active_count <> 0 THEN
-    RAISE EXCEPTION 'TEST 5 FAILED: expected admin 1 and active customer support 0 report notifications, got % and %',
-      v_admin_count, v_cs_active_count;
+  IF v_admin_count <> 0 OR v_cs_active_count <> 2 OR v_cs_suspended_count <> 0 THEN
+    RAISE EXCEPTION 'TEST 5 FAILED: expected admin 0, active CS 2, suspended CS 0 report notifications, got %, %, %',
+      v_admin_count, v_cs_active_count, v_cs_suspended_count;
+  END IF;
+  IF v_link IS DISTINCT FROM '/support-desk/tickets?view=reports&reportId=e4400000-0000-4000-8000-000000000001' THEN
+    RAISE EXCEPTION 'TEST 5 FAILED: unexpected CS abuse report link %', v_link;
+  END IF;
+END $$;
+
+-- Escalating the abuse report as active CS notifies active admin.
+SET LOCAL role = 'authenticated';
+SELECT set_config('request.jwt.claims', '{"sub":"e1100000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+SELECT public.support_desk_act_on_abuse_report(
+  'e4400000-0000-4000-8000-000000000001',
+  'e3300000-0000-4000-8000-000000000006',
+  'escalate_to_admin',
+  'Repeated spam confirmed by CS; recommend account suspension.',
+  'suspend_account'
+);
+RESET role;
+
+DO $$
+DECLARE
+  v_admin_count integer;
+BEGIN
+  SELECT count(*)
+  INTO v_admin_count
+  FROM public.notifications
+  WHERE recipient_id = 'e1100000-0000-4000-8000-000000000002'
+    AND entity_type = 'report'
+    AND entity_id = 'e4400000-0000-4000-8000-000000000001'
+    AND title = 'Escalated abuse report'
+    AND link = '/admin/reports';
+  IF v_admin_count <> 1 THEN
+    RAISE EXCEPTION 'TEST 5B FAILED: expected 1 admin escalation notification, got %', v_admin_count;
   END IF;
 END $$;
 
