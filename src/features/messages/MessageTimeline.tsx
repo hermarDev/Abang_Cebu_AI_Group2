@@ -15,7 +15,6 @@ import {
   MessageAvatar,
   MessageContent,
   MessageScroller,
-  attachmentPreviewLabel,
   type MessageScrollerHandle,
 } from "@/components/ui/chat";
 import { MessageItem, formatDateSeparator, getInitials, isSameDay, shouldShowMarker } from "./MessagingMessageItem";

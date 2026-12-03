@@ -224,7 +224,7 @@ export function renderPropertyAmenities({ section, input, rentalType }: {
   );
 }
 
-export function renderListingReview({ section, review, rentalType, permitPhotos, photos, address, isLocationLocked, jumpToStep }: {
+export function ListingReview({ section, review, rentalType, permitPhotos, photos, address, isLocationLocked, jumpToStep }: {
   section: string;
   review: ListingReview | null;
   rentalType: string;
@@ -274,7 +274,7 @@ export function renderListingReview({ section, review, rentalType, permitPhotos,
   );
 }
 
-export function renderListingProgress({ step, maxVisitedStep, jumpToStep }: {
+export function ListingProgress({ step, maxVisitedStep, jumpToStep }: {
   step: number;
   maxVisitedStep: number;
   jumpToStep: (index: number) => void;

@@ -12,8 +12,8 @@ import { PermitUploadSection, PropertyPhotosSection } from "./PropertyMediaSecti
 import { downloadDraftMedia } from "./download-draft-media";
 import { readListingFields, type RoomDraft } from "./read-listing-fields";
 import {
-  renderListingProgress,
-  renderListingReview,
+  ListingProgress,
+  ListingReview,
   renderPropertyAmenities,
   renderPropertyDetails,
   renderPropertyLocation,
@@ -669,7 +669,7 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
     </section>}
     {notice && <p role={notice.success ? "status" : "alert"} className={notice.success ? "m-0 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-foreground" : "m-0 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground"}>{notice.text}</p>}
 
-    {renderListingProgress({ step, maxVisitedStep, jumpToStep })}
+    <ListingProgress step={step} maxVisitedStep={maxVisitedStep} jumpToStep={jumpToStep} />
 
     <div className="grid gap-4" data-step-panel="0" hidden={step !== 0} style={step === 0 ? undefined : { display: "none" }}>
       {renderPropertyDetails({
@@ -723,7 +723,16 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
     </div>
 
     <div className="grid gap-4" data-step-panel="4" hidden={step !== 4} style={step === 4 ? undefined : { display: "none" }}>
-      {renderListingReview({ section, review, rentalType, permitPhotos, photos, address, isLocationLocked, jumpToStep })}
+      <ListingReview
+        section={section}
+        review={review}
+        rentalType={rentalType}
+        permitPhotos={permitPhotos}
+        photos={photos}
+        address={address}
+        isLocationLocked={isLocationLocked}
+        jumpToStep={jumpToStep}
+      />
     </div>
 
     <div className="lg:sticky lg:bottom-0 z-20 -mx-1 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between sm:p-4">
