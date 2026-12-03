@@ -5,7 +5,7 @@ export type AssistantSearch =
   | { kind: "not-needed" }
   | { kind: "clarify"; question: string }
   | { kind: "search"; minPrice: number | null; maxPrice: number | null; area: string | null; propertyType: string | null; verifiedOnly: boolean;
-      wifi?: boolean; aircon?: boolean; parking?: boolean; cooking?: boolean; kitchen?: boolean; laundry?: boolean;
+      wifi?: boolean; aircon?: boolean; parking?: boolean; cooking?: boolean; laundry?: boolean;
       waterIncluded?: boolean; electricityIncluded?: boolean; minOccupants?: number | null;
       curfew?: string | null; tenantPolicy?: string | null };
 
@@ -26,7 +26,6 @@ export function selectAssistantRentals(rentals: RentalResult[], criteria: Extrac
     if (criteria.aircon === true && rental.aircon !== true) continue;
     if (criteria.parking === true && rental.motorcycleParking !== true && rental.carParking !== true) continue;
     if (criteria.cooking === true && rental.cookingAllowed !== true) continue;
-    if (criteria.kitchen === true && rental.kitchenAvailable !== true) continue;
     if (criteria.laundry === true && rental.laundryAllowed !== true) continue;
     if (criteria.waterIncluded === true && rental.waterPricingType !== "included") continue;
     if (criteria.electricityIncluded === true && rental.electricityPricingType !== "included") continue;
@@ -126,7 +125,7 @@ export function parseAssistantSearch(userMessages: string[]): AssistantSearch {
       remaining = remaining.replace(areaReset[0], " ");
       turnIsSearch = true;
     }
-    const location = remaining.match(/\b(?:in|near|around|sa)\s+([a-z-]+(?:\s+(?:city|park))?)/);
+    const location = remaining.match(/\b(?:in|near|around|sa)\s+(basak[- ]san nicolas\b|[a-z-]+(?:\s+(?:city|park))?)/);
     if (location) {
       const normalizedArea = areaAliases[location[1]] ?? location[1];
       if (supportedAreas.includes(normalizedArea)) {
@@ -149,8 +148,7 @@ export function parseAssistantSearch(userMessages: string[]): AssistantSearch {
       if (/\bwi-?fi\b/.test(text)) criteria.wifi = true;
       if (/\b(?:air ?con|air ?conditioning|air-conditioned)\b/.test(text)) criteria.aircon = true;
       if (/\bparking\b/.test(text)) criteria.parking = true;
-      if (/\bkitchen\b/.test(text)) criteria.kitchen = true;
-      if (/\b(?:can cook|cooking allowed|allow cooking)\b/.test(text)) criteria.cooking = true;
+      if (/\b(?:can cook|cooking allowed|allow cooking|kitchen)\b/.test(text)) criteria.cooking = true;
       if (/\blaundry\b/.test(text)) criteria.laundry = true;
       if (/\bwater included\b/.test(text)) criteria.waterIncluded = true;
       if (/\b(?:electricity included|power included|electric bill included)\b/.test(text)) criteria.electricityIncluded = true;
