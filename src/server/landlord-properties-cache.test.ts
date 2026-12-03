@@ -124,6 +124,18 @@ describe("landlord-properties caching", () => {
     expect(mocks.createSignedUrls).toHaveBeenCalledTimes(2);
   });
 
+  it("bypasses the signed draft media cache under VITEST", async () => {
+    vi.stubEnv("VITEST", "true");
+    const path = `owner/draft/op/${"a".repeat(64)}.jpg`;
+    const url = "https://signed.test/a.jpg";
+    mocks.createSignedUrls.mockResolvedValue({ data: [{ path, signedUrl: url }], error: null });
+
+    await signPropertyDraftMediaUrls([path]);
+    await signPropertyDraftMediaUrls([path]);
+
+    expect(mocks.createSignedUrls.mock.calls).toEqual([[[path], 3600], [[path], 3600]]);
+  });
+
   it("shares signed URLs across landlord and public loaders and clears them on reset", async () => {
     vi.stubEnv("VITEST", "");
     const path = `aaa/bbb/ccc/${"a".repeat(64)}.jpg`;
