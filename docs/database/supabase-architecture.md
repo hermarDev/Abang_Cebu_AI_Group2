@@ -69,6 +69,7 @@ flowchart LR
    supabase db reset
    ```
    *(Applies all migrations from scratch and runs `supabase/seed.sql` to verify repeatability).*
+   When adding or splitting a staff role, assert both allowed and forbidden recipients in `tests/` for every `trg_notify_*` trigger.
 4. **Push to Remote Project**:
    ```bash
    supabase db push

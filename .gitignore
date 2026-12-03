@@ -57,5 +57,6 @@ __pycache__/
 *.py[cod]
 .next/
 supabase/.temp/
+supabase/.branches/
 docs/reports/.lo-profile*/
 docs/reports/.~lock.*#

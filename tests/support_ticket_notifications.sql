@@ -130,4 +130,91 @@ BEGIN
   END IF;
 END $$;
 
+-- TEST 4: A customer support requester gets no notification on submission, and an update names the support handler.
+INSERT INTO auth.users(id, raw_user_meta_data) VALUES
+  ('e1100000-0000-4000-8000-000000000006', '{"role":"renter","full_name":"Support Notif Handler"}');
+UPDATE public.profiles SET role = 'customer_support', is_suspended = false
+WHERE id = 'e1100000-0000-4000-8000-000000000006';
+
+INSERT INTO public.support_tickets(
+  id, operation_id, user_id, requester_name, requester_email, requester_role,
+  category, subject, description, assigned_admin_id
+) VALUES (
+  'e2200000-0000-4000-8000-000000000002',
+  'e3300000-0000-4000-8000-000000000004',
+  'e1100000-0000-4000-8000-000000000003',
+  'Support Notif CS Active',
+  'support@example.com',
+  'customer_support',
+  'bug_report',
+  'Ticket from customer support',
+  'Customer support is reporting an issue with the support desk.',
+  NULL
+);
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.notifications
+    WHERE recipient_id = 'e1100000-0000-4000-8000-000000000003'
+      AND entity_type = 'support_ticket'
+      AND entity_id = 'e2200000-0000-4000-8000-000000000002'
+  ) THEN
+    RAISE EXCEPTION 'TEST 4 FAILED: customer support requester received a submission notification';
+  END IF;
+END $$;
+
+UPDATE public.support_tickets
+SET status = 'in_progress', handled_by_support_id = 'e1100000-0000-4000-8000-000000000006'
+WHERE id = 'e2200000-0000-4000-8000-000000000002';
+
+DO $$
+DECLARE
+  v_actor_id uuid;
+BEGIN
+  SELECT actor_id INTO STRICT v_actor_id
+  FROM public.notifications
+  WHERE recipient_id = 'e1100000-0000-4000-8000-000000000003'
+    AND title = 'Support ticket updated'
+    AND entity_type = 'support_ticket'
+    AND entity_id = 'e2200000-0000-4000-8000-000000000002';
+  IF v_actor_id IS DISTINCT FROM 'e1100000-0000-4000-8000-000000000006'::uuid THEN
+    RAISE EXCEPTION 'TEST 4 FAILED: expected the support handler to be the update actor, got %', v_actor_id;
+  END IF;
+END $$;
+
+-- TEST 5: Abuse reports notify active admins but do not notify active customer support.
+INSERT INTO public.abuse_reports(
+  id, operation_id, reporter_id, target_type, target_user_id, category, details
+) VALUES (
+  'e4400000-0000-4000-8000-000000000001',
+  'e3300000-0000-4000-8000-000000000005',
+  'e1100000-0000-4000-8000-000000000001',
+  'account',
+  'e1100000-0000-4000-8000-000000000005',
+  'spam',
+  'Account repeatedly sent unsolicited messages.'
+);
+
+DO $$
+DECLARE
+  v_admin_count integer;
+  v_cs_active_count integer;
+BEGIN
+  SELECT
+    count(*) FILTER (WHERE recipient_id = 'e1100000-0000-4000-8000-000000000002'),
+    count(*) FILTER (WHERE recipient_id IN (
+      'e1100000-0000-4000-8000-000000000003',
+      'e1100000-0000-4000-8000-000000000006'
+    ))
+  INTO v_admin_count, v_cs_active_count
+  FROM public.notifications
+  WHERE entity_type = 'report'
+    AND entity_id = 'e4400000-0000-4000-8000-000000000001';
+  IF v_admin_count <> 1 OR v_cs_active_count <> 0 THEN
+    RAISE EXCEPTION 'TEST 5 FAILED: expected admin 1 and active customer support 0 report notifications, got % and %',
+      v_admin_count, v_cs_active_count;
+  END IF;
+END $$;
+
 ROLLBACK;
