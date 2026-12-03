@@ -111,7 +111,7 @@ BEGIN
       v_actor,
       'report',
       'Customer Support Inquiry',
-      'Support inquiry regarding ticket: ' || left(v_trimmed_note, 100),
+      'Support inquiry regarding ticket: ' || pg_catalog.left(v_trimmed_note, 100),
       '/support',
       'report',
       p_ticket_id
@@ -127,7 +127,7 @@ BEGIN
     WHERE id = p_ticket_id;
 
   ELSIF p_action = 'escalate_to_admin' THEN
-    IF p_recommended_admin_action IS NULL OR p_recommended_admin_action NOT IN ('suspend_account','unpublish_listing','both','review') THEN
+    IF p_recommended_admin_action IS NOT NULL AND p_recommended_admin_action NOT IN ('suspend_account','unpublish_listing','both','review') THEN
       RAISE EXCEPTION 'invalid recommended admin action' USING ERRCODE = '22023';
     END IF;
     UPDATE public.support_tickets SET

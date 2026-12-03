@@ -229,11 +229,11 @@ BEGIN
   END IF;
   PERFORM set_config('request.jwt.claim.sub', v_support::text, true);
   BEGIN
-    PERFORM public.support_desk_act_on_ticket(v_ticket, gen_random_uuid(), 'escalate_to_admin', 'Review case', NULL, 'invalid');
+    PERFORM public.support_desk_act_on_ticket(v_ticket, gen_random_uuid(), 'escalate_to_admin', 'Review case', NULL, 'ban_forever');
     RAISE EXCEPTION 'accepted invalid admin recommendation';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
-  PERFORM public.support_desk_act_on_ticket(v_ticket, gen_random_uuid(), 'escalate_to_admin', '  Review case  ', NULL, 'review');
+  PERFORM public.support_desk_act_on_ticket(v_ticket, gen_random_uuid(), 'escalate_to_admin', '  Review case  ', NULL, NULL);
   BEGIN
     PERFORM public.support_desk_act_on_ticket(v_ticket, gen_random_uuid(), 'escalate_to_admin', 'Review again', NULL, 'review');
     RAISE EXCEPTION 're-escalated an escalated ticket';
@@ -243,7 +243,7 @@ BEGIN
 
   SELECT * INTO STRICT v_row FROM public.support_tickets WHERE id = v_ticket;
   IF v_row.status <> 'escalated' OR v_row.escalation_reason IS DISTINCT FROM 'Review case'
-     OR v_row.recommended_admin_action IS DISTINCT FROM 'review' OR v_row.escalated_to_admin_at IS NULL
+     OR v_row.recommended_admin_action IS NOT NULL OR v_row.escalated_to_admin_at IS NULL
      OR v_row.handled_by_support_id IS DISTINCT FROM v_support THEN
     RAISE EXCEPTION 'escalation fields incorrect';
   END IF;
