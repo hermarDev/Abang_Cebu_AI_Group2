@@ -13,7 +13,7 @@ import { downloadDraftMedia } from "./download-draft-media";
 import { readListingFields, type RoomDraft } from "./read-listing-fields";
 import {
   ListingProgress,
-  ListingReview,
+  ListingReview as ListingReviewSection,
   renderPropertyAmenities,
   renderPropertyDetails,
   renderPropertyLocation,
@@ -723,7 +723,7 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
     </div>
 
     <div className="grid gap-4" data-step-panel="4" hidden={step !== 4} style={step === 4 ? undefined : { display: "none" }}>
-      <ListingReview
+      <ListingReviewSection
         section={section}
         review={review}
         rentalType={rentalType}
