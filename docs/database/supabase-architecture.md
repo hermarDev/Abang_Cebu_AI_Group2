@@ -74,6 +74,10 @@ flowchart LR
    supabase db push
    ```
 
+The November 8 migrations `20261108050000` and `20261108070000` are a narrow exception to migration immutability. They referenced `property_submissions.review_status` before `20261110020000` added it, so a fresh database failed before it could reach any later repair. The edits keep the original version numbers and remove those premature references. Supabase skips versions already recorded as applied.
+
+Migration `20261203000000` restores the messaging suspension guard on existing databases while preserving retries of stored messages. If it needs to be rolled back after application, restore the previous function definition in a new migration.
+
 ---
 
 ## 3. Connection Pooling Architecture & Limits

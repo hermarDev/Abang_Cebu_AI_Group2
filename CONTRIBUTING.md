@@ -49,7 +49,14 @@ pnpm build
 
 Run relevant browser tests when the branch includes them. For manual checks, record the route, viewport and observed result. Documentation-only changes need link and command checks; explain when an application build or browser run is not applicable.
 
-Report failed, blocked and unrun checks explicitly. A checked box means the check ran and passed. Do not describe mocked tests as live-service verification. CI runs typecheck, strict lint, unit tests and build, with a separate secret scan. Contributors should run the applicable checks locally as well.
+For database changes, install Docker, the Supabase CLI, and the PostgreSQL client (`psql`). Use a disposable local database. The SQL test runner resets it, replays every migration, seeds it, and runs the SQL files in `tests/`.
+
+```bash
+supabase db start
+pnpm test:sql
+```
+
+Report failed, blocked and unrun checks explicitly. A checked box means the check ran and passed. Do not describe mocked tests as live-service verification. CI runs typecheck, strict lint, unit tests and build, with separate SQL tests and secret scanning. Contributors should run the applicable checks locally as well.
 
 ## Commit and submit
 

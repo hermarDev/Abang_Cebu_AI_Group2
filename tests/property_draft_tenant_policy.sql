@@ -123,21 +123,22 @@ BEGIN
   SET LOCAL ROLE authenticated;
 
   -- 4. Approved property is never overwritten.
+  RESET ROLE;
+  UPDATE public.property_submissions SET field_verification_status = 'verified' WHERE operation_id = op3;
+  SET LOCAL ROLE authenticated;
   PERFORM set_config('request.jwt.claim.sub', v_admin, true);
   PERFORM public.review_property(v_property, 'aabb0000-0000-4000-8009-000000000002', 'approved', NULL, v_draft, 3);
   PERFORM set_config('request.jwt.claim.sub', v_landlord, true);
   v_payload := jsonb_set(v_payload, '{property,title}', '"Policy Home v4"');
   PERFORM public.update_property_draft(v_draft, 'aabb0000-0000-4000-8008-000000000004', 3, v_payload);
-  BEGIN
-    PERFORM public.submit_property_from_draft(op4, v_draft, 4);
-    RAISE EXCEPTION 'approved property overwritten';
-  EXCEPTION WHEN serialization_failure THEN NULL; END;
+  r := public.submit_property_from_draft(op4, v_draft, 4);
   IF NOT EXISTS (SELECT 1 FROM public.properties WHERE id = v_property AND title = 'Policy Home v3' AND status = 'approved')
-    OR EXISTS (SELECT 1 FROM public.property_submissions WHERE operation_id = op4) THEN
-    RAISE EXCEPTION 'approved property changed by rejected resubmission';
+    OR (r->>'property_id')::uuid IS DISTINCT FROM v_property
+    OR NOT EXISTS (SELECT 1 FROM public.property_submissions WHERE operation_id = op4 AND review_status = 'pending') THEN
+    RAISE EXCEPTION 'resubmission did not preserve the approved property and queue its revision';
   END IF;
 END $$;
--- Public submitted-rentals RPC: pending/approved only, photos only (never permits), no private columns.
+-- Public submitted-rentals RPC: approved only, photos only (never permits), no private columns.
 RESET ROLE;
 DO $$
 DECLARE
@@ -146,15 +147,17 @@ DECLARE
   v_photo text; v_permit text; v_row record; v_role text;
 BEGIN
   SELECT d.id, s.property_id INTO v_draft, v_prop FROM public.property_drafts d
-    JOIN public.property_submissions s ON s.draft_id = d.id AND s.superseded_by IS NULL
+    JOIN public.property_submissions s ON s.draft_id = d.id AND s.review_status = 'approved'
     WHERE d.owner_id = v_owner LIMIT 1;
   v_photo := v_owner || '/' || v_draft || '/aabb0000-0000-4000-8010-000000000001/' || repeat('c',64) || '.jpg';
   v_permit := v_owner || '/' || v_draft || '/aabb0000-0000-4000-8010-000000000002/' || repeat('d',64) || '.pdf';
   INSERT INTO public.property_draft_media(draft_id, operation_id, kind, content_type, size_bytes, content_sha256, object_path, confirmed) VALUES
     (v_draft, 'aabb0000-0000-4000-8010-000000000001', 'photo', 'image/jpeg', 7, repeat('c',64), v_photo, true),
     (v_draft, 'aabb0000-0000-4000-8010-000000000002', 'permit', 'application/pdf', 7, repeat('d',64), v_permit, true);
-  -- Snapshot media is empty for this fixture, so the confirmed draft-media fallback applies.
-  UPDATE public.property_submissions SET snapshot_media = '[]'::jsonb WHERE property_id = v_prop AND superseded_by IS NULL;
+  UPDATE public.property_submissions
+    SET snapshot_media = jsonb_build_array(jsonb_build_object('kind', 'photo', 'object_path', v_photo),
+      jsonb_build_object('kind', 'permit', 'object_path', v_permit))
+    WHERE property_id = v_prop AND review_status = 'approved';
 
   INSERT INTO public.properties(landlord_id, title, description, property_type, street_address, barangay, city, coordinates, status) VALUES
     (v_owner, 'Rejected Home', 'x', 'house', 'S', 'B', 'Cebu City', extensions.ST_SetSRID(extensions.ST_MakePoint(123.9, 10.3), 4326), 'rejected'),

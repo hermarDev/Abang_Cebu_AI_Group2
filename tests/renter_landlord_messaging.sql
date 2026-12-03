@@ -163,11 +163,11 @@ END $$;
 
 -- 6. No email/phone leakage; unread/read/archive flows; landlord reply.
 DO $$
-DECLARE conv uuid; d jsonb; l jsonb; t jsonb; txt text; k text;
+DECLARE conv uuid; d jsonb; l jsonb; t jsonb; txt text; k text; replay jsonb;
 BEGIN
   conv := public.test_conv('b6000000-0000-4000-8000-000000000001');
   PERFORM set_config('request.jwt.claim.sub', 'a6000000-0000-4000-8000-000000000003', true);
-  IF public.get_unread_rental_message_count() <> 3 THEN RAISE EXCEPTION 'landlord unread expected 3, got %', public.get_unread_rental_message_count(); END IF;
+  IF public.get_unread_rental_message_count() <> 4 THEN RAISE EXCEPTION 'landlord unread expected 4, got %', public.get_unread_rental_message_count(); END IF;
   l := public.list_rental_conversations();
   d := public.get_rental_conversation_detail(conv);
   txt := l::text || d::text;
@@ -189,11 +189,11 @@ BEGIN
     RAISE EXCEPTION 'bad pagination %', d;
   END IF;
   PERFORM public.mark_rental_conversation_read(conv);
-  IF public.get_unread_rental_message_count() <> 1 THEN RAISE EXCEPTION 'unread after read expected 1 (listing thread)'; END IF;
+  IF public.get_unread_rental_message_count() <> 2 THEN RAISE EXCEPTION 'expected two unread messages from the pending property and listing threads'; END IF;
   -- landlord reply bumps renter unread, resets landlord unread
   PERFORM public.send_rental_message(conv, 'e6000000-0000-4000-8000-0000000000a1', 'Yes it is');
   PERFORM public.set_rental_conversation_archived(conv, true);
-  IF jsonb_array_length(public.list_rental_conversations()) <> 1 OR jsonb_array_length(public.list_rental_conversations(true)) <> 2 THEN
+  IF jsonb_array_length(public.list_rental_conversations()) <> 2 OR jsonb_array_length(public.list_rental_conversations(true)) <> 3 THEN
     RAISE EXCEPTION 'archive filter wrong';
   END IF;
   PERFORM set_config('request.jwt.claim.sub', 'a6000000-0000-4000-8000-000000000001', true);
@@ -201,13 +201,16 @@ BEGIN
   -- renter reply resurfaces landlord's archived thread
   PERFORM public.send_rental_message(conv, 'e6000000-0000-4000-8000-0000000000a2', 'Great');
   PERFORM set_config('request.jwt.claim.sub', 'a6000000-0000-4000-8000-000000000003', true);
-  IF jsonb_array_length(public.list_rental_conversations()) <> 2 THEN RAISE EXCEPTION 'reply did not resurface thread'; END IF;
+  IF jsonb_array_length(public.list_rental_conversations()) <> 3 THEN RAISE EXCEPTION 'reply did not resurface thread'; END IF;
   -- send_rental_message replay
   IF NOT (public.send_rental_message(conv, 'e6000000-0000-4000-8000-0000000000a1', 'Yes it is')->>'replayed')::boolean THEN
     RAISE EXCEPTION 'send replay not flagged';
   END IF;
-  BEGIN PERFORM public.send_rental_message(conv, 'e6000000-0000-4000-8000-0000000000a1', 'Other'); RAISE EXCEPTION 'op reuse accepted';
-  EXCEPTION WHEN unique_violation THEN NULL; END;
+  replay := public.send_rental_message(conv, 'e6000000-0000-4000-8000-0000000000a1', 'Other');
+  IF replay->>'replayed' IS DISTINCT FROM 'true' OR replay->>'body' IS DISTINCT FROM 'Yes it is'
+     OR jsonb_array_length(public.get_rental_conversation_detail(conv)->'messages') <> 4 THEN
+    RAISE EXCEPTION 'retry changed the stored message or duplicated it';
+  END IF;
 END $$;
 
 -- 7. Blocking: sends fail both ways, history stays readable, unblock restores.
@@ -269,10 +272,14 @@ UPDATE public.properties SET status = 'approved' WHERE id = 'b6000000-0000-4000-
 UPDATE public.profiles SET is_suspended = true WHERE id = 'a6000000-0000-4000-8000-000000000003';
 SET LOCAL ROLE authenticated;
 DO $$
-DECLARE conv uuid; t jsonb;
+DECLARE conv uuid; t jsonb; replay jsonb;
 BEGIN
   conv := public.test_conv('b6000000-0000-4000-8000-000000000001');
   PERFORM set_config('request.jwt.claim.sub', 'a6000000-0000-4000-8000-000000000001', true);
+  replay := public.send_rental_message(conv, 'e6000000-0000-4000-8000-0000000000a2', 'Great', NULL, '[]'::jsonb);
+  IF replay->>'replayed' IS DISTINCT FROM 'true' OR replay->>'body' IS DISTINCT FROM 'Great' THEN
+    RAISE EXCEPTION 'retry did not return the message stored before recipient suspension';
+  END IF;
   BEGIN PERFORM public.send_rental_message(conv, gen_random_uuid(), 'to suspended'); RAISE EXCEPTION 'send to suspended landlord allowed';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM public.send_initial_rental_inquiry('b6000000-0000-4000-8000-000000000001', gen_random_uuid(), 'x'); RAISE EXCEPTION 'inquiry to suspended landlord allowed';

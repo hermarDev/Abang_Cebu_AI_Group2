@@ -78,13 +78,13 @@ BEGIN
   END IF;
 END $$;
 
--- TEST 2: Duplicate submission does NOT create duplicate unread notifications
+-- TEST 2: A newer revision does not create a second unread notification for the same property.
 INSERT INTO public.property_submissions(owner_id, operation_id, draft_id, expected_revision, property_id, snapshot_payload, snapshot_media, review_status, field_verification_status, superseded_by)
 VALUES (
   'f1100000-0000-4000-8000-000000000001',
   'f4400000-0000-4000-8000-000000000002',
   'f3300000-0000-4000-8000-000000000001',
-  1,
+  2,
   'f2200000-0000-4000-8000-000000000001',
   '{"property":{"title":"Test Property for FVO","barangay":"Apas","city":"Cebu City"},"unit":{}}',
   '[]',
@@ -172,6 +172,8 @@ BEGIN
 END $$;
 
 -- TEST 5: RLS prevents non-recipients from reading FVO notifications
+-- Grant access inside this rolled-back fixture so this checks RLS independently of table grants.
+GRANT SELECT ON public.notifications TO authenticated;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'f1100000-0000-4000-8000-000000000005', true);
 DO $$
