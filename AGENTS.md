@@ -15,6 +15,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Agent skills
 
+For database migrations and notification tests, read [Supabase architecture](docs/database/supabase-architecture.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ### Issue tracker
 
 GitHub Issues in `hermarDev/Abang_Cebu_AI_Group2` via `gh` CLI. See `docs/agents/issue-tracker.md`.
