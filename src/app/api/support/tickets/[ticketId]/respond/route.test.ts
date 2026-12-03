@@ -59,6 +59,15 @@ describe("POST /api/support/tickets/[ticketId]/respond", () => {
     expect((await post(["not", "an", "object"])).status).toBe(400);
   });
 
+  it.each([
+    { operationId: [OP_ID], response: "Valid response" },
+    { operationId: OP_ID, response: {} },
+    { operationId: OP_ID, response: 12345 },
+  ])("rejects non-string response fields", async (body) => {
+    expect((await post(body)).status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid ticketId or short response with 400", async () => {
     const res = await post({ operationId: OP_ID, response: "Hi" }, "invalid-id");
     expect(res.status).toBe(400);

@@ -51,6 +51,7 @@ describe("password reset PKCE callback", () => {
     expect(new URL(response.headers.get("location")!).origin).toBe("https://recovery.example");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.cookies.get("abangcebu-password-reset")).toMatchObject({ value: "", expires: new Date(0) });
   });
 
   it("rejects a callback without a canonical origin", async () => {

@@ -1,11 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   isValidUuid,
-  inspectSupportMediaBytes,
-  sanitizeSupportFilename,
-  validateSupportAttachmentFiles,
   validateSupportSubmission,
 } from "@/lib/support/validation";
 import { supportTicketsLimiter } from "@/server/api-limiters";
@@ -16,28 +12,10 @@ import {
   MAX_SUPPORT_JSON_BYTES,
   MAX_SUPPORT_MULTIPART_BYTES,
   mapSupportTicketRow,
-  readBoundedBody,
+  prepareSupportAttachments,
   reply,
-  SUPPORT_ATTACHMENTS_BUCKET,
 } from "@/server/support-api";
-import type { SupportAttachmentMeta } from "@/lib/support/constants";
-
-function getFileExtension(mimeType: string, filename: string): string {
-  switch (mimeType) {
-    case "image/jpeg":
-      return "jpg";
-    case "image/png":
-      return "png";
-    case "image/webp":
-      return "webp";
-    case "application/pdf":
-      return "pdf";
-    default: {
-      const match = filename.match(/\.([0-9a-z]+)$/i);
-      return match ? match[1].toLowerCase() : "bin";
-    }
-  }
-}
+import { readBoundedFormData, readBoundedJson } from "@/server/bounded-body";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -114,53 +92,33 @@ export async function POST(request: Request) {
 
   const contentType = request.headers.get("content-type") ?? "";
   const isMultipart = contentType.includes("multipart/form-data");
-  const maxBytes = isMultipart ? MAX_SUPPORT_MULTIPART_BYTES : MAX_SUPPORT_JSON_BYTES;
-
-  const bounded = await readBoundedBody(request, maxBytes);
-  if (!bounded.ok) {
-    return reply(
-      { error: "Request body exceeds the allowed size limit." },
-      413,
-    );
-  }
-
   let rawFields: Record<string, unknown> = {};
   const files: File[] = [];
+  const tooLarge = () => reply({ error: "Request body exceeds the allowed size limit." }, 413);
 
   if (isMultipart) {
-    try {
-      const headers = new Headers(request.headers);
-      headers.delete("content-length");
-      const boundedReq = new Request(request.url, {
-        method: request.method,
-        headers,
-        body: Buffer.from(bounded.bytes),
-      });
-      const formData = await boundedReq.formData();
-      for (const [key, val] of formData.entries()) {
-        if (key === "attachments") {
-          if (val instanceof File && val.size > 0) {
-            files.push(val);
-          }
-        } else if (typeof val === "string") {
-          rawFields[key] = val;
+    const parsed = await readBoundedFormData(request, MAX_SUPPORT_MULTIPART_BYTES);
+    if (!parsed.ok) {
+      return parsed.reason === "too_large"
+        ? tooLarge()
+        : reply({ error: "Invalid form data submission." }, 400);
+    }
+    for (const [key, val] of parsed.form.entries()) {
+      if (key === "attachments") {
+        if (val instanceof File && val.size > 0) {
+          files.push(val);
         }
+      } else if (typeof val === "string") {
+        rawFields[key] = val;
       }
-    } catch {
-      return reply({ error: "Invalid form data submission." }, 400);
     }
   } else {
-    try {
-      const text = new TextDecoder().decode(bounded.bytes);
-      const body: unknown = JSON.parse(text);
-      if (body && typeof body === "object" && !Array.isArray(body)) {
-        rawFields = body as Record<string, unknown>;
-      } else {
-        return reply({ error: "Invalid JSON request body." }, 400);
-      }
-    } catch {
+    const parsed = await readBoundedJson(request, MAX_SUPPORT_JSON_BYTES);
+    if (!parsed.ok && parsed.reason === "too_large") return tooLarge();
+    if (!parsed.ok || !parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) {
       return reply({ error: "Invalid JSON request body." }, 400);
     }
+    rawFields = parsed.data as Record<string, unknown>;
   }
 
   // 1. Honeypot check
@@ -227,94 +185,9 @@ export async function POST(request: Request) {
     return reply({ error: validation.message, errors: validation.errors }, 422);
   }
 
-  // 6. Validate attached files
-  const fileBuffers: Uint8Array[] = [];
-  if (files.length > 0) {
-    const fileMeta = files.map((f) => ({ name: f.name, type: f.type, size: f.size }));
-    const filesError = validateSupportAttachmentFiles(fileMeta);
-    if (filesError) {
-      return reply({ error: filesError, errors: { attachments: filesError } }, 400);
-    }
-
-    for (const file of files) {
-      const buffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      const inspectedMime = inspectSupportMediaBytes(file.type, bytes);
-      if (!inspectedMime) {
-        return reply(
-          {
-            error: `File "${sanitizeSupportFilename(file.name)}" does not match its declared format.`,
-            errors: { attachments: "Invalid file format." },
-          },
-          400,
-        );
-      }
-      fileBuffers.push(bytes);
-    }
-  }
-
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return reply(
-      { error: "Support service is temporarily unavailable. Please try again later." },
-      503,
-    );
-  }
-
-  let adminClient: ReturnType<typeof createAdminClient>;
-  try {
-    adminClient = createAdminClient();
-  } catch {
-    return reply(
-      { error: "Support service is temporarily unavailable. Please try again later." },
-      503,
-    );
-  }
-
-  // 7. Upload files if present
-  const ticketId = crypto.randomUUID();
-  const uploadedPaths: string[] = [];
-  const attachmentsMeta: SupportAttachmentMeta[] = [];
-
-  if (files.length > 0) {
-    const prepared = files.map((file, i) => ({
-      file,
-      bytes: fileBuffers[i],
-      storagePath: `${ticketId}/${crypto.randomUUID()}.${getFileExtension(file.type, file.name)}`,
-    }));
-
-    const results = await Promise.all(
-      prepared.map(async ({ file, bytes, storagePath }) => {
-        try {
-          const { error: uploadError } = await adminClient.storage
-            .from(SUPPORT_ATTACHMENTS_BUCKET)
-            .upload(storagePath, bytes, {
-              contentType: file.type,
-              upsert: false,
-            });
-          return { file, storagePath, uploadError };
-        } catch (err) {
-          return { file, storagePath, uploadError: err ?? new Error("Upload failed") };
-        }
-      }),
-    );
-
-    for (const res of results) {
-      if (!res.uploadError) {
-        uploadedPaths.push(res.storagePath);
-        attachmentsMeta.push({
-          storagePath: res.storagePath,
-          fileName: sanitizeSupportFilename(res.file.name),
-          fileSize: res.file.size,
-          mimeType: res.file.type,
-        });
-      }
-    }
-
-    if (results.some((res) => res.uploadError)) {
-      await cleanupSupportUploads(uploadedPaths);
-      return reply({ error: "Failed to upload attachments. Please retry." }, 503);
-    }
-  }
+  const submission = await prepareSupportAttachments(files);
+  if (submission.response) return submission.response;
+  const { adminClient, ticketId, uploadedPaths, attachmentsMeta } = submission;
 
   // Generate one-time cryptographic status lookup token for guest submissions
   const guestToken = user ? null : randomBytes(24).toString("base64url");

@@ -8,6 +8,13 @@ import type {
   SupportTicketStatus,
 } from "@/lib/support/constants";
 
+import {
+  inspectSupportMediaBytes,
+  sanitizeSupportFilename,
+  validateSupportAttachmentFiles,
+} from "@/lib/support/validation";
+import { reply } from "@/server/role-access";
+
 export { noStoreHeaders, reply } from "@/server/role-access";
 
 export const SUPPORT_ATTACHMENTS_BUCKET = "support-attachments";
@@ -76,4 +83,105 @@ export async function cleanupSupportUploads(paths: readonly string[]): Promise<v
   } catch {
     // Best-effort cleanup on failure; errors suppressed
   }
+}
+
+function getFileExtension(mimeType: string, filename: string): string {
+  switch (mimeType) {
+    case "image/jpeg":
+      return "jpg";
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    case "application/pdf":
+      return "pdf";
+    default: {
+      const match = filename.match(/\.([0-9a-z]+)$/i);
+      return match ? match[1].toLowerCase() : "bin";
+    }
+  }
+}
+
+export async function prepareSupportAttachments(files: File[]) {
+  const fileBuffers: Uint8Array[] = [];
+  if (files.length > 0) {
+    const fileMeta = files.map((f) => ({ name: f.name, type: f.type, size: f.size }));
+    const filesError = validateSupportAttachmentFiles(fileMeta);
+    if (filesError) {
+      return { response: reply({ error: filesError, errors: { attachments: filesError } }, 400) };
+    }
+
+    for (const file of files) {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const inspectedMime = inspectSupportMediaBytes(file.type, bytes);
+      if (!inspectedMime) {
+        return {
+          response: reply({
+            error: `File "${sanitizeSupportFilename(file.name)}" does not match its declared format.`,
+            errors: { attachments: "Invalid file format." },
+          }, 400),
+        };
+      }
+      fileBuffers.push(bytes);
+    }
+  }
+
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { response: reply({ error: "Support service is temporarily unavailable. Please try again later." }, 503) };
+  }
+
+  let adminClient: ReturnType<typeof createAdminClient>;
+  try {
+    adminClient = createAdminClient();
+  } catch {
+    return { response: reply({ error: "Support service is temporarily unavailable. Please try again later." }, 503) };
+  }
+
+  const ticketId = crypto.randomUUID();
+  const uploadedPaths: string[] = [];
+  const attachmentsMeta: SupportAttachmentMeta[] = [];
+
+  if (files.length > 0) {
+    const prepared = files.map((file, i) => ({
+      file,
+      bytes: fileBuffers[i],
+      storagePath: `${ticketId}/${crypto.randomUUID()}.${getFileExtension(file.type, file.name)}`,
+    }));
+
+    const results = await Promise.all(
+      prepared.map(async ({ file, bytes, storagePath }) => {
+        try {
+          const { error: uploadError } = await adminClient.storage
+            .from(SUPPORT_ATTACHMENTS_BUCKET)
+            .upload(storagePath, bytes, {
+              contentType: file.type,
+              upsert: false,
+            });
+          return { file, storagePath, uploadError };
+        } catch (err) {
+          return { file, storagePath, uploadError: err ?? new Error("Upload failed") };
+        }
+      }),
+    );
+
+    for (const res of results) {
+      if (!res.uploadError) {
+        uploadedPaths.push(res.storagePath);
+        attachmentsMeta.push({
+          storagePath: res.storagePath,
+          fileName: sanitizeSupportFilename(res.file.name),
+          fileSize: res.file.size,
+          mimeType: res.file.type,
+        });
+      }
+    }
+
+    if (results.some((res) => res.uploadError)) {
+      await cleanupSupportUploads(uploadedPaths);
+      return { response: reply({ error: "Failed to upload attachments. Please retry." }, 503) };
+    }
+  }
+
+  return { adminClient, ticketId, uploadedPaths, attachmentsMeta };
 }

@@ -17,6 +17,11 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   rpc: mocks.rpc,
   from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.profile }) }) }),
 }) }));
+vi.mock("@/server/landlord-portfolio-cache", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/server/landlord-portfolio-cache")>(),
+  invalidateLandlordPortfolioCache: vi.fn(),
+}));
+import { invalidateLandlordPortfolioCache } from "@/server/landlord-portfolio-cache";
 import { GET, POST } from "./route";
 import { adminAccountsLimiter } from "@/server/admin-access";
 
@@ -94,7 +99,9 @@ describe("POST /api/admin/accounts", () => {
     const res = await post({ ...valid, unpublishListings: undefined });
     expect(await res.json()).toEqual({ account: { id: A, isSuspended: true } });
     expect(mocks.rpc).toHaveBeenCalledWith("admin_set_account_suspension", { p_target_user_id: A, p_operation_id: B, p_suspend: true, p_reason: "Abusive behaviour", p_unpublish_listings: true });
+    expect(invalidateLandlordPortfolioCache).toHaveBeenCalledWith(A);
     await post({ ...valid, unpublishListings: false });
+    expect(invalidateLandlordPortfolioCache).toHaveBeenCalledTimes(1);
     expect(mocks.rpc.mock.calls[1][1].p_unpublish_listings).toBe(false);
   });
   it.each([["42501", 403], ["23505", 409], ["40001", 409], ["22023", 400], ["XX000", 503]])("maps rpc %s to %i", async (code, status) => {

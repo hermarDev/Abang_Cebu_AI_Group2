@@ -7,6 +7,8 @@ import {
   signPropertyDraftMediaUrls,
 } from "./landlord-properties";
 
+import { resetSignedPhotoCache, signSubmittedPhotos } from "./rentals/public-rentals";
+
 const mocks = vi.hoisted(() => ({ createSignedUrls: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls }) } }),
@@ -42,6 +44,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.useRealTimers();
+  resetSignedPhotoCache();
 });
 
 describe("landlord-properties caching", () => {
@@ -101,19 +105,50 @@ describe("landlord-properties caching", () => {
     expect(supabase.from).toHaveBeenCalledTimes(8);
   });
 
-  it("caches signed draft media URLs for 1h across calls", async () => {
+  it("refreshes signed draft media at 45 minutes with one-hour URL expiry", async () => {
     vi.stubEnv("VITEST", "");
+    vi.useFakeTimers();
     const path = `owner/draft/op/${"a".repeat(64)}.jpg`;
     mocks.createSignedUrls.mockResolvedValue({
       data: [{ path, signedUrl: "https://signed.test/a.jpg" }],
       error: null,
     });
 
-    const first = await signPropertyDraftMediaUrls([path]);
-    const second = await signPropertyDraftMediaUrls([path]);
-    expect(first.signed.get(path)).toBe("https://signed.test/a.jpg");
-    expect(second.signed.get(path)).toBe("https://signed.test/a.jpg");
+    expect((await signPropertyDraftMediaUrls([path])).signed.get(path)).toBe("https://signed.test/a.jpg");
+    expect(mocks.createSignedUrls).toHaveBeenCalledWith([path], 3600);
+    await vi.advanceTimersByTimeAsync(45 * 60_000 - 1);
+    await signPropertyDraftMediaUrls([path]);
     expect(mocks.createSignedUrls).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await signPropertyDraftMediaUrls([path]);
+    expect(mocks.createSignedUrls).toHaveBeenCalledTimes(2);
+  });
+
+  it("bypasses the signed draft media cache under VITEST", async () => {
+    vi.stubEnv("VITEST", "true");
+    const path = `owner/draft/op/${"a".repeat(64)}.jpg`;
+    const url = "https://signed.test/a.jpg";
+    mocks.createSignedUrls.mockResolvedValue({ data: [{ path, signedUrl: url }], error: null });
+
+    await signPropertyDraftMediaUrls([path]);
+    await signPropertyDraftMediaUrls([path]);
+
+    expect(mocks.createSignedUrls.mock.calls).toEqual([[[path], 3600], [[path], 3600]]);
+  });
+
+  it("shares signed URLs across landlord and public loaders and clears them on reset", async () => {
+    vi.stubEnv("VITEST", "");
+    const path = `aaa/bbb/ccc/${"a".repeat(64)}.jpg`;
+    const rows = [{ photo_paths: [path] }];
+    const url = "https://signed.test/shared.jpg";
+    mocks.createSignedUrls.mockResolvedValue({ data: [{ path, signedUrl: url }], error: null });
+
+    await signPropertyDraftMediaUrls([path]);
+    expect((await signSubmittedPhotos(rows)).get(path)).toBe(url);
+    expect(mocks.createSignedUrls).toHaveBeenCalledTimes(1);
+    resetSignedPhotoCache();
+    await signPropertyDraftMediaUrls([path]);
+    expect(mocks.createSignedUrls).toHaveBeenCalledTimes(2);
   });
 
   it("caches landlord map data for 30s and clears on invalidation", async () => {

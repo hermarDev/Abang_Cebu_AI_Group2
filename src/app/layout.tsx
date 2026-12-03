@@ -48,8 +48,6 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <link rel="preload" href="/styles/osm.json" as="fetch" crossOrigin="anonymous" />
-        <link rel="preload" href="/maplibre-gl/maplibre-gl-worker.mjs" as="worker" crossOrigin="anonymous" />
         {supabaseOrigin && <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: `(() => {
           let theme;

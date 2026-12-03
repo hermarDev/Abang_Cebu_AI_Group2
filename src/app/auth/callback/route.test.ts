@@ -43,41 +43,30 @@ describe("auth callback route", () => {
     expect(exchangeCodeForSession).not.toHaveBeenCalled();
   });
 
-  it.each(["missing", "unsafe", "rejected", "thrown", "success"])("prevents caching and referrer leakage for %s callback", async (outcome) => {
+  it.each(["?type=recovery", "?type=recovery&code=one-time-code&next=%2Freset-password", "?type=recovery&code=x&next=%2F%2Fevil.example"])(
+    "forwards recovery parameters to the dedicated callback without exchanging a code",
+    async (query) => {
+      const response = await GET(request(query));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`http://localhost/auth/reset-password/callback${query}`);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("set-cookie")).toBeNull();
+      expect(exchangeCodeForSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["missing", "", "/login?error=invalid_auth_link"],
+    ["rejected", "?code=x", "/login?error=expired_auth_link"],
+    ["thrown", "?code=x", "/login?error=auth_callback_failed"],
+    ["success", "?code=x&next=%2Faccount", "/account"],
+  ])("keeps the %s sign-in callback redirect private", async (outcome, query, target) => {
     if (outcome === "rejected") exchangeCodeForSession.mockResolvedValue({ error: { message: "expired" } });
     if (outcome === "thrown") exchangeCodeForSession.mockRejectedValue(new Error("offline"));
-    const query = outcome === "missing" ? "?type=recovery" : outcome === "unsafe" ? "?code=x&type=recovery&next=%2F%2Fevil.example" : "?code=x&type=recovery&next=%2Freset-password";
     const response = await GET(request(query));
+    expect(response.headers.get("location")).toBe(`http://localhost${target}`);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    if (outcome !== "success") expect(response.headers.getSetCookie().some(cookie => cookie.startsWith("abangcebu-password-reset=1"))).toBe(false);
-  });
-
-  it("requires a PKCE code", async () => {
-    const response = await GET(request("?type=recovery"));
-    expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toContain("/login?error=invalid_auth_link");
-    expect(exchangeCodeForSession).not.toHaveBeenCalled();
-  });
-
-  it("exchanges recovery PKCE code and redirects to the reset form", async () => {
-    const response = await GET(request("?code=test-code&type=recovery&next=%2Freset-password"));
-    expect(exchangeCodeForSession).toHaveBeenCalledWith("test-code");
-    expect(response.headers.get("location")).toBe("http://localhost/reset-password");
-    expect(response.headers.getSetCookie().some(cookie => cookie.includes("abangcebu-password-reset=1") && cookie.includes("HttpOnly"))).toBe(true);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-  });
-
-  it("blocks unsafe recovery redirects", async () => {
-    const response = await GET(request("?code=test-code&type=recovery&next=%2F%2Fevil.example"));
-    expect(response.headers.get("location")).toContain("/login?error=invalid_recovery_link");
-    expect(exchangeCodeForSession).not.toHaveBeenCalled();
-  });
-
-  it("returns the expired-link path when PKCE exchange fails", async () => {
-    exchangeCodeForSession.mockResolvedValue({ error: { message: "expired" } });
-    const response = await GET(request("?code=expired&type=recovery"));
-    expect(response.headers.get("location")).toContain("/login?error=expired_recovery_link");
   });
 });

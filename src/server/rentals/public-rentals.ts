@@ -1,5 +1,5 @@
 import type { createClient } from "@/lib/supabase/server";
-import { boundedSet } from "@/server/landlord-portfolio-cache";
+import { signPropertyDraftMediaUrls } from "@/server/landlord-portfolio-cache";
 import { mapListing, mapSubmittedRental } from "@/server/rentals/map-listing";
 import type { RentalResult } from "@/contracts/preview";
 
@@ -17,20 +17,15 @@ type SubmittedRentalsResult =
   | { status: "ok"; rentals: SubmittedRental[]; complete: boolean }
   | { status: "unavailable" };
 
-const SIGNED_PHOTO_CACHE_TTL_MS = 45 * 60 * 1000;
-const SIGNED_PHOTO_CACHE_LIMIT = 2_000;
 const PUBLIC_RENTALS_CACHE_TTL_MS = 30 * 1000;
 // shortcut: process-local signed URL & public inventory caches; move to shared cache if scaled beyond one instance.
-const signedPhotoCache = new Map<string, { url: string; expiresAt: number }>();
 const publicRentalsCache = new Map<string, { result: Extract<PublicRentalsResult, { status: "ok" }>; expiresAt: number }>();
 const publicRentalsInFlight = new Map<string, Promise<PublicRentalsResult>>();
 const publicSubmittedCache = new Map<string, { result: SubmittedRentalsResult; expiresAt: number }>();
 const publicSubmittedInFlight = new Map<string, Promise<SubmittedRentalsResult>>();
 let publicRentalsGeneration = 0;
 
-export function resetSignedPhotoCache() {
-  signedPhotoCache.clear();
-}
+export { resetSignedPhotoCache } from "@/server/landlord-portfolio-cache";
 
 export function invalidatePublicRentalsCache() {
   publicRentalsGeneration += 1;
@@ -49,34 +44,8 @@ export async function signSubmittedPhotos(rows: unknown[]): Promise<Map<string, 
     const photos = (row as { photo_paths?: unknown } | null)?.photo_paths;
     return Array.isArray(photos) ? photos.filter((p): p is string => typeof p === "string" && MEDIA_PATH.test(p)) : [];
   }))];
-  const signed = new Map<string, string>();
-  if (!paths.length) return signed;
-
-  const now = Date.now();
-  const uncached: string[] = [];
-  for (const path of paths) {
-    const cached = signedPhotoCache.get(path);
-    if (cached && cached.expiresAt > now) {
-      signed.set(path, cached.url);
-    } else {
-      if (cached) signedPhotoCache.delete(path);
-      uncached.push(path);
-    }
-  }
-  if (!uncached.length) return signed;
-
-  try {
-    const { createAdminClient } = await import("@/lib/supabase/admin");
-    const { data, error } = await createAdminClient().storage.from("property-draft-media").createSignedUrls(uncached, 3600);
-    if (error || !Array.isArray(data)) return signed;
-    const expiresAt = Date.now() + SIGNED_PHOTO_CACHE_TTL_MS;
-    for (const item of data) {
-      if (item.path && item.signedUrl && !item.error) {
-        signed.set(item.path, item.signedUrl);
-        boundedSet(signedPhotoCache, item.path, { url: item.signedUrl, expiresAt }, SIGNED_PHOTO_CACHE_LIMIT);
-      }
-    }
-  } catch { /* shortcut: unsigned photos degrade to no image; add logging when observability exists */ }
+  // shortcut: unsigned photos degrade to no image; add logging when observability exists
+  const { signed } = await signPropertyDraftMediaUrls(paths);
   return signed;
 }
 
