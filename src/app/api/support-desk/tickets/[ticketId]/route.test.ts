@@ -87,6 +87,45 @@ describe("POST /api/support-desk/tickets/[ticketId]", () => {
     expect(res2.status).toBe(400);
   });
 
+  it("claims a ticket without a note", async () => {
+    const res = await post({ operationId: OP_ID, action: "claim" });
+    expect(res.status).toBe(200);
+    expect(mocks.supportDeskRpc).toHaveBeenCalledWith(
+      expect.anything(), "support_desk_act_on_ticket",
+      expect.objectContaining({ p_action: "claim", p_note: "" }),
+    );
+  });
+
+  it("sends a trimmed reply up to 2000 characters", async () => {
+    const note = "a".repeat(2000);
+    expect((await post({ operationId: OP_ID, action: "reply", note: `  ${note}  ` })).status).toBe(200);
+    expect(mocks.supportDeskRpc).toHaveBeenCalledWith(
+      expect.anything(), "support_desk_act_on_ticket",
+      expect.objectContaining({ p_action: "reply", p_note: note }),
+    );
+  });
+
+  it.each([
+    ["reply", "   Four  "],
+    ["reply", "a".repeat(2001)],
+    ["dismiss", "a".repeat(1001)],
+    ["request_landlord_response", "a".repeat(1001)],
+    ["resolve", "a".repeat(1001)],
+    ["escalate_to_admin", "a".repeat(1001)],
+    ["claim", 123],
+  ])("rejects an invalid note for %s", async (action, note) => {
+    expect((await post({ operationId: OP_ID, action, note })).status).toBe(400);
+    expect(mocks.supportDeskRpc).not.toHaveBeenCalled();
+  });
+
+  it.each(["dismiss", "resolve"])("executes %s with a trimmed note", async (action) => {
+    expect((await post({ operationId: OP_ID, action, note: "  Verified outcome  " })).status).toBe(200);
+    expect(mocks.supportDeskRpc).toHaveBeenCalledWith(
+      expect.anything(), "support_desk_act_on_ticket",
+      expect.objectContaining({ p_action: action, p_note: "Verified outcome" }),
+    );
+  });
+
   it("executes request_landlord_response successfully", async () => {
     mocks.supportDeskRpc.mockResolvedValue({
       data: { ticketId: TICKET_ID, action: "request_landlord_response", success: true },
@@ -139,17 +178,15 @@ describe("POST /api/support-desk/tickets/[ticketId]", () => {
     );
   });
 
-  it("maps error codes appropriately", async () => {
-    mocks.supportDeskRpc.mockResolvedValue({ data: null, error: { code: "P0002", message: "not found" } });
-    expect((await post({ operationId: OP_ID, action: "resolve", note: "Valid note here" })).status).toBe(404);
-
-    mocks.supportDeskRpc.mockResolvedValue({ data: null, error: { code: "22023", message: "invalid param" } });
-    expect((await post({ operationId: OP_ID, action: "resolve", note: "Valid note here" })).status).toBe(400);
-
-    mocks.supportDeskRpc.mockResolvedValue({ data: null, error: { code: "23505", message: "conflict" } });
-    expect((await post({ operationId: OP_ID, action: "resolve", note: "Valid note here" })).status).toBe(409);
-
-    mocks.supportDeskRpc.mockResolvedValue({ data: null, error: { code: "42501", message: "forbidden" } });
-    expect((await post({ operationId: OP_ID, action: "resolve", note: "Valid note here" })).status).toBe(403);
+  it.each([
+    ["P0002", 404],
+    ["22023", 400],
+    ["23505", 409],
+    ["40001", 409],
+    ["42501", 403],
+    ["XX000", 503],
+  ])("maps RPC error %s to %i", async (code, status) => {
+    mocks.supportDeskRpc.mockResolvedValue({ data: null, error: { code, message: "RPC error" } });
+    expect((await post({ operationId: OP_ID, action: "resolve", note: "Valid note here" })).status).toBe(status);
   });
 });

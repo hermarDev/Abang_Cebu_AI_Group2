@@ -16,11 +16,12 @@ UPDATE public.profiles SET role = 'landlord',             is_suspended = false W
 
 -- TEST 1: Creating an unescalated open support ticket notifies active customer_support, not admin or suspended CS
 INSERT INTO public.support_tickets(
-  id, operation_id, user_id, requester_name, requester_email, requester_role,
+  id, operation_id, ticket_number, user_id, requester_name, requester_email, requester_role,
   category, subject, description, status, priority
 ) VALUES (
   'e2200000-0000-4000-8000-000000000001',
   'e3300000-0000-4000-8000-000000000001',
+  'SUP-NOTIF-001',
   'e1100000-0000-4000-8000-000000000001',
   'Support Notif Requester',
   'requester@example.com',
@@ -137,11 +138,12 @@ UPDATE public.profiles SET role = 'customer_support', is_suspended = false
 WHERE id = 'e1100000-0000-4000-8000-000000000006';
 
 INSERT INTO public.support_tickets(
-  id, operation_id, user_id, requester_name, requester_email, requester_role,
+  id, operation_id, ticket_number, user_id, requester_name, requester_email, requester_role,
   category, subject, description, assigned_admin_id
 ) VALUES (
   'e2200000-0000-4000-8000-000000000002',
   'e3300000-0000-4000-8000-000000000004',
+  'SUP-NOTIF-002',
   'e1100000-0000-4000-8000-000000000003',
   'Support Notif CS Active',
   'support@example.com',
