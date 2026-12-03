@@ -60,6 +60,24 @@ it("does not publish an unverified booking claim in general chat", async () => {
   expect(body.listings).toBeUndefined();
 });
 
+it("answers a greeting when the reasoning model needs room to finish classification", async () => {
+  mocks.access.mockResolvedValue({ user: null, supabase: {} });
+  mocks.provider.mockImplementation(async (_url: string, request: RequestInit) => {
+    const { max_completion_tokens } = JSON.parse(String(request.body));
+    const truncated = max_completion_tokens <= 32;
+    return Response.json({
+      choices: [{ finish_reason: truncated ? "length" : "stop", message: { content: truncated ? "" : "en:greeting" } }],
+    });
+  });
+  vi.stubGlobal("fetch", mocks.provider);
+  vi.stubEnv("GROQ_API_KEY", "test-key");
+  vi.stubEnv("GROQ_MODEL", "openai/gpt-oss-120b");
+
+  const response = await POST(assistantRequest());
+  expect(response?.status).toBe(200);
+  expect(await response?.json()).toEqual({ reply: expect.stringMatching(/^Hi!.*Cebu/) });
+});
+
 it.each([400, 401, 403, 404, 429, 500])("sanitizes upstream %s errors", async (upstreamStatus) => {
   mocks.access.mockResolvedValue({ user: null, supabase: {} });
   vi.stubEnv("GROQ_API_KEY", "fixture-secret");
