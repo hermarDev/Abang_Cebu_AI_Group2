@@ -1,61 +1,35 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArchiveRestore,
   Archive,
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Ban,
   ChevronRight,
-  Clock,
-  CornerUpLeft,
   Flag,
   Home,
   MessageSquare,
   MoreVertical,
-  Plus,
-  Search,
-  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { Modal } from "@/components/ui/Modal";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
-import {
-  Bubble,
-  BubbleAttachments,
-  BubbleContent,
-  BubbleGroup,
-  BubbleQuote,
-  Marker,
-  MarkerContent,
-  Message,
-  MessageAvatar,
-  MessageContent,
-  MessagePreviewContent,
-  MessageScroller,
-  attachmentPreviewLabel,
-  type MessageScrollerHandle,
-} from "@/components/ui/chat";
-import {
-  MessageItem,
-  ReportDialog,
-  formatDateSeparator,
-  getInitials,
-  isSameDay,
-  shouldShowMarker,
-} from "./MessagingMessageItem";
-import { MessagePhotoLightbox, StagedAttachmentsTray, type StagedAttachment } from "./MessageAttachmentPreviews";
+import { attachmentPreviewLabel, type MessageScrollerHandle } from "@/components/ui/chat";
+import { getInitials } from "./MessagingMessageItem";
+import { MessagePhotoLightbox, type StagedAttachment } from "./MessageAttachmentPreviews";
 import { RentalAgreementControls } from "./RentalAgreementControls";
 import { PropertyDetailsSheetLazy } from "@/features/rentals/PropertyDetailsSheetLazy";
-import { formatPrice } from "@/features/rentals/search";
 import type { RentalResult } from "@/contracts/preview";
 import { notify } from "@/components/ui/AppToaster";
 import { submitInquiry } from "./ListingInquiryModal";
@@ -65,20 +39,23 @@ import {
   MESSAGE_MAX,
   apiJson,
   composerBlockedReason,
-  formatMessageTime,
   listingBadgeLabel,
   listingHref,
   mergeMessages,
   postThreadMessage,
   setRentalAgreementConsent,
   uploadMessageAttachment,
-  type RentalMessageAttachment,
   type RentalMessageItem,
   type RentalQuotedMessage,
   type RentalThreadDetail,
   type RentalThreadSummary,
   type ThreadDetailResponse,
 } from "./messaging-client";
+import { ListingInquiryComposer } from "./ListingInquiryComposer";
+import { ConversationList } from "./ConversationList";
+import { MessageTimeline, type OutboxItem } from "./MessageTimeline";
+import { ThreadComposer } from "./ThreadComposer";
+import { ConversationSafetyDialogs, type ReportTarget } from "./ConversationSafetyDialogs";
 
 export type { RentalThreadSummary } from "./messaging-client";
 export { MessageItem } from "./MessagingMessageItem";
@@ -113,195 +90,13 @@ export type MessagingInboxProps = {
   initialThreads?: RentalThreadSummary[];
 };
 
-type OutboxItem = {
-  operationId: string;
-  body: string;
-  replyTo?: RentalQuotedMessage | null;
-  attachments?: RentalMessageAttachment[];
-  status: "sending" | "failed";
-  createdAt: string;
-};
-type ReportTarget = { targetType: "conversation" | "message"; messageId?: string };
 const POLL_MS = 10_000;
 const NO_OUTBOX: OutboxItem[] = [];
 const newId = () => globalThis.crypto.randomUUID();
-const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 type Retained = { drafts: Record<string, string>; outboxes: Record<string, OutboxItem[]> };
 type Retain = (update: (owner: Retained) => Retained) => void;
 const NO_RETAINED: Retained = { drafts: {}, outboxes: {} };
-
-
-function ComposeMode({
-  draft,
-  setDraft,
-  listing,
-  listingLoading,
-  listingError,
-  loading,
-  error,
-  onCancel,
-  onSubmit,
-}: {
-  draft: string;
-  setDraft: (v: string) => void;
-  listing: RentalResult | null;
-  listingLoading: boolean;
-  listingError: boolean;
-  loading: boolean;
-  error: string | null;
-  onCancel: () => void;
-  onSubmit: (e: React.FormEvent) => Promise<void>;
-}) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const photo = listing?.imageUrls?.[0];
-  const address = listing ? [...new Set([listing.address, listing.locality].filter(Boolean))].join(", ") : "";
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
-  }, [draft]);
-
-  return (
-    <div className="flex flex-col min-h-0">
-      <header className="sticky top-0 z-10 grid gap-2 border-b border-border bg-card p-2.5 sm:p-3 shadow-xs">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="lg:hidden min-h-10 px-2 -ml-1 text-muted-foreground hover:text-foreground"
-              onClick={onCancel}
-              aria-label="Back to messages"
-            >
-              <ArrowLeft size={18} aria-hidden="true" />
-              <span className="text-xs font-semibold sm:inline hidden">Back to messages</span>
-            </Button>
-            <div className="flex items-center gap-2.5">
-              <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                <Home size={18} aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground truncate">New inquiry</p>
-                <p className="text-[0.75rem] text-muted-foreground truncate">Message landlord about this listing</p>
-              </div>
-            </div>
-          </div>
-          <Button variant="ghost" size="sm" onClick={onCancel} aria-label="Cancel inquiry" className="size-9 min-h-9 p-0 text-muted-foreground hover:bg-muted hover:text-foreground">
-            <X size={18} aria-hidden="true" />
-          </Button>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
-        {error && (
-          <div role="alert" className="mb-4 rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={onSubmit} className="grid gap-4">
-          {listing ? (
-            <div className="grid gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
-              <div className="flex min-w-0 gap-3">
-                <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-                  {photo ? (
-                    <Image src={photo} alt="" width={64} height={64} unoptimized className="size-full object-cover" />
-                  ) : <Home size={24} aria-hidden="true" />}
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <h2 className="wrap-anywhere font-semibold text-foreground">{listing.title}</h2>
-                  <p className="text-sm font-semibold text-action">{formatPrice(listing.price)}/month</p>
-                  {address && <p className="wrap-anywhere text-xs text-muted-foreground">{address}</p>}
-                  <p className="text-xs text-muted-foreground">
-                    <span className="capitalize">{(listing.propertyType ?? listing.type).replaceAll("_", " ")}</span>
-                    {listing.totalUnitsCount != null && (
-                      <> · {listing.availableUnitsCount ?? 0} of {listing.totalUnitsCount} units available</>
-                    )}
-                  </p>
-                  <Badge variant={listing.available ? "default" : "secondary"}>
-                    {listing.available ? "Published · Available" : "Listing no longer available"}
-                  </Badge>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" type="button" onClick={() => setDetailsOpen(true)}>
-                  View property details <ChevronRight size={16} aria-hidden="true" />
-                </Button>
-                <Link href={`/?selected=${encodeURIComponent(listing.id)}`} className={`inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-action hover:underline ${focusRing}`}>Map</Link>
-              </div>
-            </div>
-          ) : (
-            <div className="grid gap-2 rounded-2xl border border-border bg-card p-3 sm:p-4">
-              <p className="text-sm font-semibold">Start your conversation</p>
-              {listingLoading ? (
-                <div className="flex items-center gap-3" role="status" aria-label="Loading listing">
-                  <Skeleton className="size-16 shrink-0" />
-                  <div className="grid w-full max-w-48 gap-2">
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-3 w-2/3" />
-                  </div>
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {listingError ? "Couldn't load listing details." : "Listing no longer available"}
-                </p>
-              )}
-            </div>
-          )}
-
-          <p className="text-xs text-muted-foreground">Send photos after starting the conversation.</p>
-          <div className="flex items-end gap-2">
-            <div className="relative flex-1 flex items-center rounded-2xl border border-input bg-muted/30 shadow-2xs transition-all focus-within:border-action focus-within:bg-card focus-within:ring-2 focus-within:ring-action/20">
-              <label htmlFor="compose-inquiry" className="sr-only">
-                Message
-              </label>
-              <textarea
-                ref={textareaRef}
-                id="compose-inquiry"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                maxLength={MESSAGE_MAX}
-                rows={1}
-                placeholder="Ask about availability, viewing times or house rules..."
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                className="min-h-10 max-h-32 w-full resize-none border-0 bg-transparent py-2.5 px-3.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-              />
-            </div>
-            <Button
-              type="submit"
-              size="sm"
-              variant="primary"
-              disabled={loading || listingLoading || listing?.available === false || !draft.trim()}
-              aria-label={loading ? "Sending message..." : "Send message"}
-              className="size-10 min-h-10 shrink-0 rounded-full p-0 flex items-center justify-center bg-action text-action-foreground hover:bg-action-hover disabled:opacity-40 cursor-pointer"
-            >
-              {loading ? (
-                <Clock size={16} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />
-              )}
-            </Button>
-          </div>
-          <div className="flex items-center justify-between px-1 text-[0.7rem] text-muted-foreground">
-            <span>Enter to send · Shift+Enter for new line</span>
-            <span>{draft.length} / {MESSAGE_MAX}</span>
-          </div>
-        </form>
-      </div>
-      {detailsOpen && listing && (
-        <PropertyDetailsSheetLazy open onClose={() => setDetailsOpen(false)} rental={listing} />
-      )}
-    </div>
-  );
-}
 
 export function MessagingInbox(props: MessagingInboxProps) {
   const { userId } = props;
@@ -1020,230 +815,34 @@ function MessagingInboxInner({
   const blockedReason = thread ? composerBlockedReason(thread) : null;
   const sending = outbox.some((o) => o.status === "sending");
 
-  const filteredThreads = threads.filter((t) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    const title = (t.listingTitle ?? "").toLowerCase();
-    const name = (t.counterpart.fullName ?? "").toLowerCase();
-    return title.includes(q) || name.includes(q);
-  });
-
-  const messageElements: React.ReactNode[] = [];
-  for (let i = 0; i < messages.length; i++) {
-    const current = messages[i];
-    const prev = i > 0 ? messages[i - 1] : null;
-    const next = i < messages.length - 1 ? messages[i + 1] : null;
-
-    if (shouldShowMarker(current, prev)) {
-      messageElements.push(
-        <Marker key={`marker-${current.id}`}>
-          <MarkerContent>{formatDateSeparator(current.createdAt)}</MarkerContent>
-        </Marker>
-      );
-    }
-
-    const isMine = current.senderId === userId;
-    const isNextSameSender =
-      next &&
-      next.senderId === current.senderId &&
-      isSameDay(new Date(current.createdAt), new Date(next.createdAt));
-    const hasSameDayOutbox =
-      isMine && !next && outbox.length > 0 &&
-      isSameDay(new Date(current.createdAt), new Date(outbox[0].createdAt));
-    const showAvatar = !isNextSameSender && !hasSameDayOutbox;
-
-    messageElements.push(
-      <MessageItem
-        key={current.id}
-        message={current}
-        mine={isMine}
-        counterpart={thread?.counterpart}
-        sender={isMine ? sender : undefined}
-        showAvatar={showAvatar}
-        onReport={handleReportMessage}
-        onReply={startReply}
-        onJumpToMessage={jumpToMessage}
-        onPhotoClick={handlePhotoClick}
-      />
-    );
-  }
-
   return (
     <div className="grid h-full min-h-0 overflow-hidden rounded-none border-0 bg-card text-card-foreground shadow-none sm:rounded-2xl sm:border sm:border-border sm:shadow-xs lg:grid-cols-[340px_minmax(0,1fr)]">
-      <aside
-        aria-label="Conversations"
-        className={`${selectedId || composeListingId ? "hidden lg:flex" : "flex"} min-h-0 flex-col border-border lg:border-r`}
-      >
-        {userRole === "renter" && (
-          <div className="flex sm:hidden items-center justify-between border-b border-border px-3.5 py-3 bg-card">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft size={16} aria-hidden="true" />
-              <span>Back to map</span>
-            </Link>
-            <h1 className="text-sm font-semibold text-foreground">Messages</h1>
-            <div className="w-16" aria-hidden="true" />
-          </div>
-        )}
-        <div role="tablist" aria-label="Conversation filter" className="grid grid-cols-2 gap-1 border-b border-border p-2">
-          {(["active", "archived"] as const).map((value) => {
-            const isSelected = tab === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => {
-                  tabRef.current = value;
-                  setTab(value);
-                  setSearchQuery("");
-                  select(null);
-                }}
-                className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition-colors ${focusRing} ${
-                  isSelected ? "bg-action/10 text-action" : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                {value === "active" ? "Active" : "Archived"}
-                {value === tab && threads.length > 0 && (
-                  <span className="ml-1 text-xs opacity-75">({threads.length})</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="border-b border-border p-2">
-          <div className="relative">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search conversations…"
-              aria-label="Search conversations"
-              className="h-10 pl-8.5 pr-8 text-sm"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {listLoading ? (
-            <ul className="grid gap-1 p-2" role="status" aria-label="Loading conversations">
-              {[0, 1, 2, 3].map((i) => (
-                <li key={i}>
-                  <Skeleton className="h-20 w-full rounded-xl" />
-                </li>
-              ))}
-            </ul>
-          ) : listError ? (
-            <div role="alert" className="grid gap-3 p-4 text-sm">
-              <p>{listError}</p>
-              <Button variant="outline" onClick={() => void loadThreads(tab === "archived")}>
-                Try again
-              </Button>
-            </div>
-          ) : filteredThreads.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">
-              {searchQuery
-                ? `No conversations match "${searchQuery}".`
-                : tab === "active"
-                ? "No conversations yet. Message a landlord from any listing to start one."
-                : "No archived conversations."}
-            </p>
-          ) : (
-            <ul className="grid gap-1 p-2 list-none m-0">
-              {filteredThreads.map((t) => {
-                const thumbUrl = t.listingThumbnailUrl ?? t.listingPhotoUrl ?? null;
-                const isSelected = t.id === selectedId;
-                return (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      onClick={() => select(t.id)}
-                      aria-current={isSelected ? "true" : undefined}
-                      className={`grid w-full grid-cols-[2.75rem_minmax(0,1fr)] gap-3 rounded-xl p-2.5 text-left transition-colors ${focusRing} ${
-                        isSelected ? "border-l-2 border-action bg-action/10 pl-2" : "hover:bg-muted"
-                      }`}
-                    >
-                      <div className="relative flex items-center justify-center">
-                        <Avatar className="size-11 shrink-0">
-                          <AvatarImage src={t.counterpart.avatarUrl ?? undefined} alt={t.counterpart.fullName ?? ""} />
-                          <AvatarFallback>{getInitials(t.counterpart.fullName)}</AvatarFallback>
-                        </Avatar>
-                        {thumbUrl && (
-                          <span className="absolute -bottom-1 -right-1 size-5 overflow-hidden rounded-full border-2 border-card bg-muted shadow-xs">
-                            <Image src={thumbUrl} alt="" width={20} height={20} unoptimized className="size-full object-cover" />
-                          </span>
-                        )}
-                      </div>
-                      <span className="grid min-w-0 gap-0.5">
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="truncate text-sm font-semibold">{t.listingTitle}</span>
-                          {t.unreadCount > 0 && (
-                            <>
-                              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-action" />
-                              <span
-                                aria-label={`${t.unreadCount} unread`}
-                                className="ml-auto shrink-0 rounded-full bg-action px-1.5 text-xs font-bold leading-5 text-action-foreground"
-                              >
-                                {t.unreadCount > 99 ? "99+" : t.unreadCount}
-                              </span>
-                            </>
-                          )}
-                        </span>
-                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="truncate">{t.counterpart.fullName ?? "AbangCebu user"}</span>
-                          <Badge variant="outline" className="px-1.5 py-0 text-[0.65rem] capitalize">
-                            {t.counterpart.role}
-                          </Badge>
-                        </span>
-                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                          <MessagePreviewContent text={t.lastMessagePreview} />
-                        </span>
-                        <span className="flex items-center justify-between gap-2 text-xs">
-                          <Badge
-                            variant={listingBadgeLabel(t) === "Published · Available" ? "default" : "secondary"}
-                            className="truncate px-1.5 py-0 text-[0.65rem]"
-                          >
-                            {listingBadgeLabel(t)}
-                          </Badge>
-                          <time dateTime={t.lastMessageAt ?? undefined} className="shrink-0 text-muted-foreground text-[0.7rem]">
-                            {formatMessageTime(t.lastMessageAt)}
-                          </time>
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </aside>
+      <ConversationList
+        conversationOpen={Boolean(selectedId || composeListingId)}
+        userRole={userRole}
+        tab={tab}
+        threads={threads}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        listLoading={listLoading}
+        listError={listError}
+        selectedId={selectedId}
+        select={select}
+        onTabChange={(value) => {
+          tabRef.current = value;
+          setTab(value);
+          setSearchQuery("");
+          select(null);
+        }}
+        onRetry={() => void loadThreads(tab === "archived")}
+      />
 
       <section
         aria-label="Conversation"
         className={`${selectedId || composeListingId ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-col`}
       >
         {composeListingId ? (
-          <ComposeMode
+          <ListingInquiryComposer
             draft={composeDraft}
             setDraft={setComposeDraft}
             listing={composeListing}
@@ -1435,289 +1034,71 @@ function MessagingInboxInner({
               )}
             </header>
 
-            <div className="relative flex-1 min-h-0 flex flex-col">
-              <MessageScroller
-                ref={scrollerRef}
-                onScrollBottomChange={(atBottom) => {
-                  stickToBottom.current = atBottom;
-                  setShowScrollBottom(!atBottom);
-                }}
-                className="p-3"
-              >
-                {hasMore && (
-                  <div className="mb-3 grid">
-                    <Button variant="outline" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>
-                      {loadingOlder ? "Loading…" : "Load older messages"}
-                    </Button>
-                  </div>
-                )}
-                {detailLoading && !messages.length ? (
-                  <div className="grid gap-3" role="status" aria-label="Loading messages">
-                    {[0, 1, 2].map((i) => (
-                      <Skeleton key={i} className={`h-14 ${i % 2 ? "ml-auto w-2/3" : "w-3/4"}`} />
-                    ))}
-                  </div>
-                ) : detailError && !messages.length ? (
-                  <p role="alert" className="text-sm">
-                    {detailError}
-                  </p>
-                ) : (
-                  <ol className="grid gap-2 list-none p-0 m-0">
-                    {messageElements}
-                    {outbox.map((o, index) => (
-                      <Message key={o.operationId} mine>
-                        <MessageContent mine>
-                          <BubbleGroup>
-                            <Bubble
-                              mine={true}
-                              hasAttachmentOnly={Boolean(o.attachments && o.attachments.length > 0 && !o.body && !o.replyTo)}
-                              className={
-                                o.status === "sending"
-                                  ? "border border-border bg-card/80 text-muted-foreground animate-pulse"
-                                  : "border border-destructive/40 bg-destructive/10 text-foreground"
-                              }
-                            >
-                              {o.replyTo && (
-                                <BubbleQuote
-                                  author={o.replyTo.senderName}
-                                  body={o.replyTo.body}
-                                  attachments={o.replyTo.attachments}
-                                  mine={true}
-                                  isUnavailable={o.replyTo.isUnavailable}
-                                />
-                              )}
-                              {o.attachments && o.attachments.length > 0 && (
-                                <BubbleAttachments
-                                  attachments={o.attachments}
-                                  onPhotoClick={(idx) => {
-                                    const url = o.attachments?.[idx]?.url;
-                                    if (url) setLightboxUrl(url);
-                                  }}
-                                />
-                              )}
-                              {o.body && <BubbleContent>{o.body}</BubbleContent>}
-                              {o.status === "sending" ? (
-                                <div className="mt-1 flex items-center gap-1.5 text-[0.7rem] text-muted-foreground">
-                                  <Clock size={12} className="animate-spin" aria-hidden="true" />
-                                  <span>Sending…</span>
-                                </div>
-                              ) : (
-                                <div
-                                  role="alert"
-                                  className="mt-1.5 flex items-center justify-between gap-3 text-xs text-destructive"
-                                >
-                                  <span className="flex items-center gap-1">
-                                    <AlertCircle size={13} aria-hidden="true" />
-                                    <span>Message wasn&apos;t sent</span>
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      className="min-h-8 h-8 px-2 text-xs border-destructive/30 hover:bg-destructive/10"
-                                      onClick={() => void deliver(o)}
-                                    >
-                                      Retry
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      aria-label="Dismiss unsent message"
-                                      className="min-h-8 h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                      onClick={() => {
-                                        if (selectedId) {
-                                          updateOutbox(selectedId, (list) =>
-                                            list.filter((item) => item.operationId !== o.operationId)
-                                          );
-                                        }
-                                      }}
-                                    >
-                                      Dismiss
-                                    </Button>
-                                  </div>
-                                </div>
-                              )}
-                            </Bubble>
-                          </BubbleGroup>
-                        </MessageContent>
-                        {index === outbox.length - 1 ? (
-                          <MessageAvatar>
-                            <Avatar className="size-7">
-                              <AvatarImage src={userAvatarUrl ?? undefined} alt={userName ?? ""} />
-                              <AvatarFallback className="text-[0.65rem]">{getInitials(userName ?? "You")}</AvatarFallback>
-                            </Avatar>
-                          </MessageAvatar>
-                        ) : (
-                          <div className="size-7 shrink-0" aria-hidden="true" />
-                        )}
-                      </Message>
-                    ))}
-                  </ol>
-                )}
-              </MessageScroller>
+            <MessageTimeline
+              scrollerRef={scrollerRef}
+              onScrollBottomChange={(atBottom) => {
+                stickToBottom.current = atBottom;
+                setShowScrollBottom(!atBottom);
+              }}
+              showScrollBottom={showScrollBottom}
+              hasMore={hasMore}
+              loadingOlder={loadingOlder}
+              loadOlder={loadOlder}
+              detailLoading={detailLoading}
+              detailError={detailError}
+              messages={messages}
+              outbox={outbox}
+              userId={userId}
+              userName={userName}
+              userAvatarUrl={userAvatarUrl}
+              sender={sender}
+              counterpart={thread.counterpart}
+              handleReportMessage={handleReportMessage}
+              startReply={startReply}
+              jumpToMessage={jumpToMessage}
+              handlePhotoClick={handlePhotoClick}
+              deliver={deliver}
+              onDismiss={(operationId) => {
+                if (selectedId) {
+                  updateOutbox(selectedId, (list) => list.filter((item) => item.operationId !== operationId));
+                }
+              }}
+            />
 
-              {showScrollBottom && (
-                <button
-                  type="button"
-                  aria-label="Scroll to latest messages"
-                  onClick={() => scrollerRef.current?.scrollToBottom(true)}
-                  className="absolute bottom-4 right-4 z-20 flex size-9 items-center justify-center rounded-full bg-card/95 text-foreground border border-border shadow-lg backdrop-blur-xs transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
-                >
-                  <ArrowDown size={17} aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            <ThreadComposer
+              send={send}
+              handleDrop={handleDrop}
+              blockedReason={blockedReason}
+              replyingTo={replyingTo}
+              userId={userId}
+              onCancelReply={() => setReplyingTo(null)}
+              stagedAttachments={stagedAttachments}
+              retryUpload={retryUpload}
+              removeAttachment={removeAttachment}
+              canSend={thread.canSend}
+              fileInputRef={fileInputRef}
+              handleFileInputChange={handleFileInputChange}
+              textareaRef={textareaRef}
+              draft={draft}
+              setDraft={setDraft}
+              handlePaste={handlePaste}
+              sending={sending}
+            />
 
-            <form
-              onSubmit={send}
-              className="grid gap-2 border-t border-border bg-card p-2 sm:p-3 pb-[calc(.6rem+env(safe-area-inset-bottom))]"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDrop}
-            >
-              {blockedReason && (
-                <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-                  {blockedReason}
-                </p>
-              )}
-
-              {/* Reply Header / Preview Bar */}
-              {replyingTo && (
-                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-xs">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <CornerUpLeft size={14} className="shrink-0 text-action" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <span className="font-semibold text-foreground">
-                        Replying to {replyingTo.senderId === userId ? "yourself" : replyingTo.senderName}
-                      </span>
-                      <p className="m-0 flex min-w-0 items-center gap-1.5 text-muted-foreground max-w-xs sm:max-w-md">
-                        <MessagePreviewContent
-                          text={replyingTo.body}
-                          attachments={replyingTo.attachments}
-                          fallbackToAttachment
-                        />
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Cancel reply"
-                    onClick={() => setReplyingTo(null)}
-                    className="size-7 min-h-7 p-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
-
-              <StagedAttachmentsTray
-                attachments={stagedAttachments}
-                onRetry={retryUpload}
-                onRemove={removeAttachment}
-              />
-
-              <div className="flex items-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Attach photos"
-                  title="Attach photos"
-                  disabled={!thread.canSend || stagedAttachments.length >= 5}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="size-10 min-h-10 shrink-0 rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground p-0 flex items-center justify-center cursor-pointer"
-                >
-                  <Plus size={20} aria-hidden="true" />
-                </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  onChange={handleFileInputChange}
-                  className="sr-only"
-                />
-                <div className="relative flex-1 flex items-center rounded-2xl border border-input bg-muted/30 shadow-2xs transition-all focus-within:border-action focus-within:bg-card focus-within:ring-2 focus-within:ring-action/20">
-                  <label htmlFor="message-composer" className="sr-only">
-                    Message
-                  </label>
-                  <textarea
-                    ref={textareaRef}
-                    id="message-composer"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onPaste={handlePaste}
-                    disabled={!thread.canSend}
-                    maxLength={MESSAGE_MAX}
-                    rows={1}
-                    placeholder={thread.canSend ? "Message…" : "Messaging is not available"}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        e.currentTarget.form?.requestSubmit();
-                      }
-                    }}
-                    className="min-h-10 max-h-32 w-full resize-none border-0 bg-transparent py-2.5 px-3.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="primary"
-                  disabled={
-                    !thread.canSend ||
-                    sending ||
-                    (!draft.trim() && !stagedAttachments.some((a) => a.status === "ready")) ||
-                    stagedAttachments.some((a) => a.status === "uploading")
-                  }
-                  aria-label={sending ? "Sending message…" : "Send message"}
-                  className="size-10 min-h-10 shrink-0 rounded-full p-0 flex items-center justify-center bg-action text-action-foreground hover:bg-action-hover disabled:opacity-40 cursor-pointer"
-                >
-                  {sending ? (
-                    <Clock size={16} className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />
-                  )}
-                </Button>
-              </div>
-              <div className="hidden sm:flex items-center justify-between px-1 text-[0.7rem] text-muted-foreground">
-                <span>Enter to send · Shift+Enter for new line</span>
-                <span>
-                  {draft.length} / {MESSAGE_MAX}
-                </span>
-              </div>
-            </form>
-
-            <Modal
-              open={blockOpen}
-              onClose={() => setBlockOpen(false)}
-              title="Block this user?"
-              description="You and this user won't be able to send new messages in your shared conversations. Past messages stay readable."
-            >
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setBlockOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="destructive" disabled={busy} onClick={() => void setBlocked(true)}>
-                  Block user
-                </Button>
-              </div>
-            </Modal>
-            {reportTarget && (
-              <ReportDialog
-                thread={thread}
-                userId={userId}
-                targetType={reportTarget.targetType}
-                messageId={reportTarget.messageId}
-                onClose={() => setReportTarget(null)}
-                onDone={(blocked) => {
-                  setReportTarget(null);
-                  if (blocked) void openThread(thread.id);
-                }}
-              />
-            )}
+            <ConversationSafetyDialogs
+              blockOpen={blockOpen}
+              onBlockClose={() => setBlockOpen(false)}
+              busy={busy}
+              onBlock={() => void setBlocked(true)}
+              reportTarget={reportTarget}
+              thread={thread}
+              userId={userId}
+              onReportClose={() => setReportTarget(null)}
+              onReportDone={(blocked) => {
+                setReportTarget(null);
+                if (blocked) void openThread(thread.id);
+              }}
+            />
             <PropertyDetailsSheetLazy
               open={propertySheetOpen}
               onClose={() => setPropertySheetOpen(false)}
