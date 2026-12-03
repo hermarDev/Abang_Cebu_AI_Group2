@@ -1,11 +1,8 @@
 import "server-only";
-import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   PORTFOLIO_CACHE_LIMIT,
   PORTFOLIO_CACHE_TTL_MS,
-  SIGNED_URL_CACHE_LIMIT,
-  SIGNED_URL_CACHE_TTL_MS,
   boundedSet,
   getCacheEpoch,
   invalidateLandlordPortfolioCache,
@@ -14,10 +11,10 @@ import {
   pendingMap,
   pendingPortfolio,
   portfolioCache,
-  signedUrlCache,
+  signPropertyDraftMediaUrls,
 } from "@/server/landlord-portfolio-cache";
 
-export { invalidateLandlordPortfolioCache };
+export { invalidateLandlordPortfolioCache, signPropertyDraftMediaUrls };
 
 export const PHOTO_PATH = /^[0-9a-f-]+\/[0-9a-f-]+\/[0-9a-f-]+\/[0-9a-f]{64}\.(?:jpg|png|webp)$/i;
 
@@ -345,54 +342,6 @@ function mapDraftToPortfolioItem(d: PortfolioDraftRow): LandlordManagedProperty 
     previewHref: null,
     isDraftOnly: true,
   };
-}
-
-/** Sign property-draft-media paths with a 1h bounded memory cache. */
-export async function signPropertyDraftMediaUrls(
-  paths: string[],
-): Promise<{ signed: Map<string, string>; mediaError: boolean }> {
-  const signed = new Map<string, string>();
-  if (!paths.length) return { signed, mediaError: false };
-
-  const now = Date.now();
-  const bypassCache = isCacheDisabled();
-  const missing: string[] = [];
-
-  for (const path of paths) {
-    if (!bypassCache) {
-      const cached = signedUrlCache.get(path);
-      if (cached && cached.expires > now) {
-        signed.set(path, cached.url);
-        continue;
-      }
-      if (cached) signedUrlCache.delete(path);
-    }
-    missing.push(path);
-  }
-
-  let mediaError = false;
-  if (missing.length) {
-    try {
-      const { data, error } = await createAdminClient().storage.from("property-draft-media").createSignedUrls(missing, 3600);
-      if (error) {
-        mediaError = true;
-      } else {
-        const expires = Date.now() + SIGNED_URL_CACHE_TTL_MS;
-        for (const item of data ?? []) {
-          if (item.path && item.signedUrl) {
-            signed.set(item.path, item.signedUrl);
-            if (!bypassCache) {
-              boundedSet(signedUrlCache, item.path, { expires, url: item.signedUrl }, SIGNED_URL_CACHE_LIMIT);
-            }
-          }
-        }
-      }
-    } catch {
-      mediaError = true;
-    }
-  }
-
-  return { signed, mediaError };
 }
 
 export async function fetchActivePropertyUnits<TRow>(

@@ -6,6 +6,11 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   rpc: mocks.rpc,
   from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.profile }) }) }),
 }) }));
+vi.mock("@/server/landlord-portfolio-cache", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/server/landlord-portfolio-cache")>(),
+  invalidateLandlordPortfolioCache: vi.fn(),
+}));
+import { invalidateLandlordPortfolioCache } from "@/server/landlord-portfolio-cache";
 import { GET, POST } from "./route";
 import { adminReportsLimiter } from "@/server/admin-access";
 
@@ -82,6 +87,14 @@ describe("POST /api/admin/reports/[reportId]", () => {
     await post({ operationId: OP, decision: "dismissed", resolutionNote: "No violation" });
     expect(mocks.rpc.mock.calls[1][1]).toMatchObject({ p_suspend_target_user: false, p_unpublish_target_listing: false });
   });
+  it.each([
+    { suspendTargetUser: false, unpublishTargetListing: true },
+    { suspendTargetUser: true, unpublishTargetListing: false },
+  ])("invalidates landlord portfolios when resolution can unpublish listings (%j)", async (flags) => {
+    expect((await post({ ...valid, ...flags })).status).toBe(200);
+    expect(invalidateLandlordPortfolioCache).toHaveBeenCalledExactlyOnceWith();
+  });
+
   it.each([["42501", 403], ["23505", 409], ["40001", 409], ["22023", 400], ["XX000", 503]])("maps rpc %s to %i", async (code, status) => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code } });
     expect((await post(valid)).status).toBe(status);

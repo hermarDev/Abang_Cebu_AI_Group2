@@ -1,4 +1,5 @@
 import { invalidateProfileCache } from "@/lib/supabase/profile";
+import { invalidateLandlordPortfolioCache } from "@/server/landlord-portfolio-cache";
 import { invalidatePublicRentalsCache } from "@/server/rentals/public-rentals";
 import { adminReportsLimiter, adminRpc, jsonError, jsonOk, rateLimited, readJsonObject, requireActiveAdmin, validUuid } from "@/server/admin-access";
 
@@ -40,6 +41,9 @@ export async function POST(request: Request, context: Context) {
   if (error?.code === "22023") return jsonError("Invalid report request.", 400);
   if (error) return jsonError("The decision could not be confirmed. Reload before retrying.", 503);
   if (suspendTargetUser) invalidateProfileCache();
-  if (unpublishTargetListing) invalidatePublicRentalsCache();
+  if (input.decision === "resolved" && (unpublishTargetListing || suspendTargetUser)) {
+    invalidatePublicRentalsCache();
+    invalidateLandlordPortfolioCache();
+  }
   return jsonOk({ report: data });
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseAssistantSearch, selectAssistantRentals } from "./assistant-search";
 import type { RentalResult } from "@/contracts/preview";
+import { mapListing } from "./map-listing";
 
 const rental = (overrides: Partial<RentalResult>): RentalResult => ({ id: "a", title: "Home", locality: "Mandaue", coordinates: [0, 0], price: 8000, type: "room", basis: "room", amenities: [], description: "", area: 0, tone: "sage", available: true, distanceMeters: null, verificationStatus: "property_verified", ...overrides });
 
@@ -50,7 +51,7 @@ describe("selectAssistantRentals", () => {
   });
   it("filters on data-backed amenities, occupancy and house rules", () => {
     const base = { kind: "search" as const, minPrice: null, maxPrice: 15000, area: null, propertyType: null, verifiedOnly: false };
-    const featured = rental({ id: "featured", price: 9000, wifiAvailable: true, aircon: true, laundryAllowed: true, cookingAllowed: true, kitchenAvailable: true, motorcycleParking: true, waterPricingType: "included", electricityPricingType: "included", maxOccupants: 2, curfewType: "none", tenantPolicy: "female_only" });
+    const featured = rental({ id: "featured", price: 9000, wifiAvailable: true, aircon: true, laundryAllowed: true, cookingAllowed: true, motorcycleParking: true, waterPricingType: "included", electricityPricingType: "included", maxOccupants: 2, curfewType: "none", tenantPolicy: "female_only" });
     const plain = rental({ id: "plain", price: 8000, maxOccupants: 1 });
     expect(selectAssistantRentals([featured, plain], { ...base, wifi: true }).matches.map((item) => item.id)).toEqual(["featured"]);
     expect(selectAssistantRentals([featured, plain], { ...base, aircon: true }).matches.map((item) => item.id)).toEqual(["featured"]);
@@ -68,15 +69,6 @@ describe("selectAssistantRentals", () => {
       rental({ id: "fixed", price: 7000, curfewType: "fixed" }),
     ], base);
     expect(result.matches.map((item) => item.id)).toEqual(["none"]);
-  });
-  it("keeps kitchen availability separate from cooking permission", () => {
-    const base = { kind: "search" as const, minPrice: null, maxPrice: 15000, area: null, propertyType: null, verifiedOnly: false };
-    const rentals = [
-      rental({ id: "kitchen", price: 9000, kitchenAvailable: true }),
-      rental({ id: "cooking", price: 8000, cookingAllowed: true }),
-    ];
-    expect(selectAssistantRentals(rentals, { ...base, kitchen: true }).matches.map((item) => item.id)).toEqual(["kitchen"]);
-    expect(selectAssistantRentals(rentals, { ...base, cooking: true }).matches.map((item) => item.id)).toEqual(["cooking"]);
   });
   it("skips rentals with availableUnitsCount <= 0 even when units array is omitted", () => {
     const result = selectAssistantRentals([
@@ -176,7 +168,7 @@ describe("parseAssistantSearch", () => {
     expect(parseAssistantSearch(["female only no curfew room"]))
       .toMatchObject({ kind: "search", tenantPolicy: "female_only", curfew: "none" });
     expect(parseAssistantSearch(["room with a kitchen under 12k"]))
-      .toMatchObject({ kind: "search", kitchen: true, maxPrice: 12000 });
+      .toMatchObject({ kind: "search", cooking: true, maxPrice: 12000 });
   });
   it("clarifies negated amenity requests instead of inverting them", () => {
     expect(parseAssistantSearch(["show rooms without aircon"]).kind).toBe("clarify");
@@ -247,4 +239,20 @@ describe("parseAssistantSearch", () => {
     expect(parseAssistantSearch(["find a room in Mandaue under 10k", resetPhrase]))
       .toMatchObject({ kind: "search", minPrice: null, maxPrice: 10000, area: null, propertyType: "room" });
   });
+});
+
+it("returns mapped cooking-enabled rentals for a kitchen search", () => {
+  const criteria = parseAssistantSearch(["find rentals with a kitchen"]);
+  if (criteria.kind !== "search") throw new Error("Expected search criteria");
+  const listing = { status: "published", is_available: true, price: 8000, currency: "PHP", rental_period: "monthly", property_type: "private_room", title: "Room", city: "Cebu", latitude: 10, longitude: 123 };
+  const rows = [
+    mapListing({ ...listing, id: "cooking", cooking_allowed: true }),
+    mapListing({ ...listing, id: "no-cooking", cooking_allowed: false }),
+  ];
+  expect(selectAssistantRentals(rows, criteria).matches.map((item) => item.id)).toEqual(["cooking"]);
+});
+
+it.each(["basak-san nicolas", "basak san nicolas"])("extracts %s from a location phrase", (area) => {
+  expect(parseAssistantSearch([`find a room near ${area} under 10k`]))
+    .toMatchObject({ kind: "search", area: "basak-san nicolas", maxPrice: 10000 });
 });

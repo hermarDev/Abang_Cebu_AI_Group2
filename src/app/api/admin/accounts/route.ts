@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidateProfileCache } from "@/lib/supabase/profile";
+import { invalidateLandlordPortfolioCache } from "@/server/landlord-portfolio-cache";
 import { invalidatePublicRentalsCache } from "@/server/rentals/public-rentals";
 import { validatePasswordStrength } from "@/types/auth";
 import {
@@ -170,6 +171,9 @@ export async function POST(request: Request) {
   if (error?.code === "22023") return jsonError("Invalid account request.", 400);
   if (error) return jsonError("The account change could not be confirmed. Reload before retrying.", 503);
   invalidateProfileCache(input.targetUserId);
-  if (input.unpublishListings !== false) invalidatePublicRentalsCache();
+  if (input.suspend && input.unpublishListings !== false) {
+    invalidatePublicRentalsCache();
+    invalidateLandlordPortfolioCache(input.targetUserId);
+  }
   return jsonOk({ account: data });
 }
