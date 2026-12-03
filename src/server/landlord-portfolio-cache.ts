@@ -54,11 +54,12 @@ export async function signPropertyDraftMediaUrls(
   if (!paths.length) return { signed, mediaError: false };
 
   const now = Date.now();
+  const bypassCache = isCacheDisabled();
   const generation = signedUrlGeneration;
   const missing: string[] = [];
 
   for (const path of paths) {
-    const cached = signedUrlCache.get(path);
+    const cached = bypassCache ? undefined : signedUrlCache.get(path);
     if (cached && cached.expires > now) {
       signed.set(path, cached.url);
       continue;
@@ -79,7 +80,7 @@ export async function signPropertyDraftMediaUrls(
         for (const item of data) {
           if (item.path && item.signedUrl && !item.error) {
             signed.set(item.path, item.signedUrl);
-            if (generation === signedUrlGeneration) {
+            if (!bypassCache && generation === signedUrlGeneration) {
               boundedSet(signedUrlCache, item.path, { expires, url: item.signedUrl }, SIGNED_URL_CACHE_LIMIT);
             }
           }
