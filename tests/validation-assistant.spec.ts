@@ -17,6 +17,7 @@ test("assistant displays sanitized unavailable feedback", async ({ page }) => {
 });
 
 test("assistant renders deterministic matches and separately labelled above-budget alternatives", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
   await page.route("**/api/assistant", route => route.fulfill({
     status: 200,
     json: {
@@ -36,10 +37,15 @@ test("assistant renders deterministic matches and separately labelled above-budg
   await page.goto("/");
   await page.getByRole("button", { name: "Open rental assistant" }).click();
   const panel = page.getByRole("region", { name: "AbangCebu assistant" });
-  await panel.getByLabel("Message the AbangCebu assistant").fill("list rooms under 10k");
-  await panel.getByRole("button", { name: "Send message" }).click();
+  const actions = panel.getByRole("group", { name: "Quick actions" });
+  await expect(actions.getByRole("button")).toHaveText(["Under ₱10k", "Open filters"]);
+  await expect(actions).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole("button", { name: "Jump to latest" })).toBeHidden();
+  await actions.getByRole("button", { name: "Under ₱10k" }).press("Enter");
 
   const log = panel.getByRole("log", { name: "Conversation with AbangCebu assistant" });
+  await expect(actions).toBeHidden();
+  await expect(log).toBeFocused();
   await expect(log).toContainText("Matching rentals:");
   await expect(log).toContainText("Mandaue Verified Room — Mandaue · ₱8,500/mo · Verified property");
   await expect(log).toContainText("Lahug Identity Room — Cebu City · ₱9,000/mo");

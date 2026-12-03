@@ -65,7 +65,7 @@ describe("shared feedback primitives", () => {
     assistantTestState.error = "The assistant could not connect just now. Check your connection and try again.";
     let html: string;
     try {
-      html = render(<FinderAssistant open onOpenChange={() => undefined} onSearch={() => undefined} onFilters={() => undefined} onControlsTargetChange={() => undefined} />);
+      html = render(<FinderAssistant open onOpenChange={() => undefined} onFilters={() => undefined} onControlsTargetChange={() => undefined} />);
     } finally {
       assistantTestState.enabled = false;
       assistantTestState.error = null;
@@ -113,7 +113,7 @@ describe("shared feedback primitives", () => {
     ];
     let html: string;
     try {
-      html = render(<FinderAssistant open onOpenChange={() => undefined} onSearch={() => undefined} onFilters={() => undefined} onControlsTargetChange={() => undefined} />);
+      html = render(<FinderAssistant open onOpenChange={() => undefined} onFilters={() => undefined} onControlsTargetChange={() => undefined} />);
     } finally {
       assistantTestState.enabled = false;
       assistantTestState.messages = null;
