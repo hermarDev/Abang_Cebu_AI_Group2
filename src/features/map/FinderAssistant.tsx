@@ -261,7 +261,7 @@ function ProfileAvatar({ url, name, className }: { url: string | null; name: str
   </span>;
 }
 
-export function FinderAssistant({ open, onOpenChange: setOpen, onSearch, onFilters, onControlsTargetChange, onSignIn = () => {}, onOpenListing, onToggleSaved, onMessageLandlord, authenticated = false, userId = null, displayName = null, profilePhotoUrl = null }: { open: boolean; onOpenChange: (open: boolean) => void; onSearch: () => void; onFilters: () => void; onControlsTargetChange: (target: HTMLDivElement | null) => void; onSignIn?: () => void; onOpenListing?: (id: string) => void; onToggleSaved?: (id: string, shouldSave: boolean) => Promise<boolean> | boolean; onMessageLandlord?: (id: string) => void; authenticated?: boolean; userId?: string | null; displayName?: string | null; profilePhotoUrl?: string | null }) {
+export function FinderAssistant({ open, onOpenChange: setOpen, onFilters, onControlsTargetChange, onSignIn = () => {}, onOpenListing, onToggleSaved, onMessageLandlord, authenticated = false, userId = null, displayName = null, profilePhotoUrl = null }: { open: boolean; onOpenChange: (open: boolean) => void; onFilters: () => void; onControlsTargetChange: (target: HTMLDivElement | null) => void; onSignIn?: () => void; onOpenListing?: (id: string) => void; onToggleSaved?: (id: string, shouldSave: boolean) => Promise<boolean> | boolean; onMessageLandlord?: (id: string) => void; authenticated?: boolean; userId?: string | null; displayName?: string | null; profilePhotoUrl?: string | null }) {
   const [messages, setMessages] = useState<ChatMessage[]>([welcomeMessage]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [isSending, setIsSending] = useState(false);
@@ -844,7 +844,7 @@ export function FinderAssistant({ open, onOpenChange: setOpen, onSearch, onFilte
           </div>)}
         </div>
       </div> : <>
-        <div ref={messagesContainerRef} onScroll={handleMessagesScroll} onWheel={clearProgrammaticScroll} onTouchMove={clearProgrammaticScroll} onPointerDown={clearProgrammaticScroll} className={styles.chatMessages} role="log" aria-live="polite" aria-label="Conversation with AbangCebu assistant">
+        <div ref={messagesContainerRef} onScroll={handleMessagesScroll} onWheel={clearProgrammaticScroll} onTouchMove={clearProgrammaticScroll} onPointerDown={clearProgrammaticScroll} className={styles.chatMessages} tabIndex={-1} role="log" aria-live="polite" aria-label="Conversation with AbangCebu assistant">
           {messages.map((message, index) => {
             return message.role === "user"
               ? <div key={`${message.role}-${index}`} className={styles.chatUserMessage}>
@@ -856,13 +856,11 @@ export function FinderAssistant({ open, onOpenChange: setOpen, onSearch, onFilte
                 <div className={styles.chatAssistantReply}>{renderReply(message.content, message.listings, onOpenListing)}</div>
               </div>;
           })}
-          {(messages.length === 1 || Boolean(messages.at(-1)?.listings)) && <div className={styles.suggestions}>
-            <button type="button" onClick={() => { void sendMessage(undefined, "show rentals under 5000"); }}>Under ₱5k</button>
-            <button type="button" onClick={() => { void sendMessage(undefined, "show rentals under 10000"); }}>Under ₱10k</button>
-            <button type="button" onClick={() => { void sendMessage(undefined, "show rentals under 15000"); }}>Under ₱15k</button>
-            <button type="button" onClick={() => { void sendMessage(undefined, "show rentals under 20000"); }}>Under ₱20k</button>
-            <button type="button" onClick={() => { void sendMessage(undefined, "show verified rentals"); }}>Verified only</button>
-            <button type="button" onClick={() => { setOpen(false); onSearch(); }}>Search places</button>
+          {messages.length === 1 && messages[0].role === "assistant" && !isLoadingHistory && <div className={styles.suggestions} role="group" aria-label="Quick actions">
+            <button type="button" onClick={(event) => {
+              if (event.detail === 0) messagesContainerRef.current?.focus({ preventScroll: true });
+              void sendMessage(undefined, "show rentals under 10000");
+            }}>Under ₱10k</button>
             <button type="button" onClick={() => { setOpen(false); onFilters(); }}>Open filters</button>
           </div>}
           {isSending && <p className={styles.chatThinking} role="status" aria-label="Assistant is typing">
