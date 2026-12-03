@@ -1,6 +1,0 @@
-tests/
-node_modules/
-.next/
-dist/
-*.log
-.DS_Store
