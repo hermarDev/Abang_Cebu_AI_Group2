@@ -87,6 +87,22 @@ describe("POST /api/admin/reports/[reportId]", () => {
     await post({ operationId: OP, decision: "dismissed", resolutionNote: "No violation" });
     expect(mocks.rpc.mock.calls[1][1]).toMatchObject({ p_suspend_target_user: false, p_unpublish_target_listing: false });
   });
+  it("returns the report to Customer Support with a trimmed note", async () => {
+    mocks.rpc.mockResolvedValue({ data: { reportId: R, status: "in_review" }, error: null });
+    const res = await post({ operationId: OP, decision: "return_to_cs", resolutionNote: "  Review with requester  " });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ report: { reportId: R, status: "in_review" } });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("admin_resolve_abuse_report", {
+      p_report_id: R, p_operation_id: OP, p_decision: "return_to_cs", p_resolution_note: "Review with requester",
+      p_suspend_target_user: false, p_unpublish_target_listing: false,
+    });
+  });
+  it.each([{ suspendTargetUser: true }, { unpublishTargetListing: true }])("rejects enforcement on Return to CS (%j)", async (flags) => {
+    const res = await post({ operationId: OP, decision: "return_to_cs", resolutionNote: "Review with requester", ...flags });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Cannot suspend or unpublish when returning a report to Customer Support." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it.each([
     { suspendTargetUser: false, unpublishTargetListing: true },
     { suspendTargetUser: true, unpublishTargetListing: false },

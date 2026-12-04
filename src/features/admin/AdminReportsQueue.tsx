@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { notify } from "@/components/ui/AppToaster";
 import { Badge } from "@/components/ui/Badge";
@@ -27,6 +27,9 @@ export type AdminReport = {
   createdAt: string;
   evidenceSnapshot?: { messages?: EvidenceMessage[]; listing?: { title?: string; status?: string } } | null;
   isEscalatedSupportTicket?: boolean;
+  ticketNumber?: string | null;
+  subject?: string | null;
+  requesterRole?: string | null;
   recommendedAdminAction?: string | null;
   escalationReason?: string | null;
   reportedLandlordId?: string | null;
@@ -34,7 +37,8 @@ export type AdminReport = {
   landlordInquiryNote?: string | null;
   landlordResponse?: string | null;
 };
-type Decision = "resolved" | "dismissed";
+type Decision = "resolved" | "dismissed" | "return_to_cs";
+const ticketDecisionStatuses = { resolved: "resolved", dismissed: "closed", return_to_cs: "in_progress" } satisfies Record<Decision, string>;
 type Dialog = {
   report: AdminReport;
   decision: Decision;
@@ -43,9 +47,13 @@ type Dialog = {
   unpublishOperationId: string;
 };
 
-const tabs = [{ value: "open", label: "Open" }, { value: "resolved", label: "Resolved" }, { value: "dismissed", label: "Dismissed" }, { value: "all", label: "All" }];
+const tabs = [{ value: "open", label: "Escalated" }, { value: "resolved", label: "Resolved" }, { value: "dismissed", label: "Dismissed" }, { value: "all", label: "All" }] as const;
+type QueueStatus = typeof tabs[number]["value"];
+const ticketStatuses = { open: "escalated", resolved: "resolved", dismissed: "closed", all: "all" } satisfies Record<QueueStatus, string>;
+const decisionLabels = { resolved: "Resolve", dismissed: "Dismiss", return_to_cs: "Return to CS" } satisfies Record<Decision, string>;
 const label = (value: string) => value.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const isClosed = (status: string) => status === "resolved" || status === "dismissed";
+const canDecide = (status: string) => status === "open" || status === "escalated";
+const reportKey = (report: AdminReport) => `${report.isEscalatedSupportTicket ? "ticket" : "report"}-${report.id}`;
 
 export const inspectReport = (userId: string, reportId: string) =>
   adminCall<{ report?: AdminReport }>(`/api/admin/reports/${reportId}?operationId=${newOperationId()}`, userId);
@@ -57,6 +65,7 @@ export const submitReportDecision = async (
   suspend: boolean,
   unpublish: boolean,
 ) => {
+  const trimmedNote = note.trim();
   if (report.isEscalatedSupportTicket) {
     if (decision === "resolved") {
       if (suspend && !report.targetUserId) return { ok: false as const, message: "No account is linked to this escalation." };
@@ -66,7 +75,7 @@ export const submitReportDecision = async (
           targetUserId: report.targetUserId,
           operationId: suspendOperationId,
           suspend: true,
-          reason: note.trim(),
+          reason: trimmedNote,
           unpublishListings: false,
         });
         if (!suspendResult.ok) return suspendResult;
@@ -76,22 +85,23 @@ export const submitReportDecision = async (
           propertyId: report.relatedListingId,
           operationId: unpublishOperationId,
           action: "unpublish",
-          reason: note.trim(),
+          reason: trimmedNote,
         });
         if (!lifecycleResult.ok) return lifecycleResult;
       }
     }
-    return adminCall<unknown>(`/api/support-desk/tickets/${report.id}`, userId, {
+    return adminCall<unknown>(`/api/admin/support/${report.id}`, userId, {
       operationId,
-      action: "resolve",
-      note: decision === "resolved" ? note.trim() : `Dismissed by admin: ${note.trim()}`,
+      status: ticketDecisionStatuses[decision],
+      adminResponse: trimmedNote,
+      reason: trimmedNote,
     });
   }
 
   return adminCall<unknown>(`/api/admin/reports/${report.id}`, userId, {
     operationId,
     decision,
-    resolutionNote: note.trim(),
+    resolutionNote: trimmedNote,
     suspendTargetUser: decision === "resolved" && suspend,
     unpublishTargetListing: decision === "resolved" && unpublish,
   });
@@ -101,13 +111,17 @@ export function ReportRow({
   report,
   onInspect,
   onDecide,
+  highlighted,
+  rowRef,
 }: {
   report: AdminReport;
   onInspect: (report: AdminReport) => void;
   onDecide: (report: AdminReport, decision: Decision) => void;
+  highlighted?: boolean;
+  rowRef?: Ref<HTMLLIElement>;
 }) {
   return (
-    <li className="grid gap-3 rounded-xl border border-border bg-card p-4 transition hover:border-action/30">
+    <li ref={rowRef} className={`grid gap-3 rounded-xl border bg-card p-4 transition ${highlighted ? "border-action ring-2 ring-action/20" : "border-border hover:border-action/30"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {report.isEscalatedSupportTicket ? (
           <Badge variant="destructive">Support Escalation</Badge>
@@ -122,16 +136,18 @@ export function ReportRow({
             {label(report.category)}
           </Badge>
         )}
-        <Badge variant={statusBadgeVariant(report.status)}>{label(report.status)}</Badge>
+        <Badge variant={statusBadgeVariant(report.status === "escalated" ? "open" : report.status)}>{label(report.status)}</Badge>
         {report.recommendedAdminAction && (
           <Badge variant="destructive">Recommended: {label(report.recommendedAdminAction)}</Badge>
         )}
         <span className="text-sm text-muted-foreground">
-          {label(report.targetType)} report · {formatAdminDate(report.createdAt)}
+          {report.isEscalatedSupportTicket ? report.ticketNumber ?? "Support ticket" : `${label(report.targetType)} report`} · {formatAdminDate(report.createdAt)}
         </span>
       </div>
+      {report.subject && <h2 className="m-0 break-words text-base font-semibold">{report.subject}</h2>}
       <p className="m-0 text-sm text-muted-foreground">
-        Reporter: <span className="font-medium text-foreground">{report.reporterName?.trim() || "Unknown"}</span>
+        {report.isEscalatedSupportTicket ? "Requester" : "Reporter"}: <span className="font-medium text-foreground">{report.reporterName?.trim() || "Unknown"}</span>
+        {report.requesterRole && ` (${label(report.requesterRole)})`}
         {" · "}Reported:{" "}
         <span className="font-medium text-foreground">{report.targetUserName?.trim() || "Unknown"}</span>
       </p>
@@ -148,13 +164,16 @@ export function ReportRow({
         <Button size="sm" variant="outline" onClick={() => onInspect(report)}>
           Inspect evidence
         </Button>
-        {!isClosed(report.status) && (
+        {canDecide(report.status) && (
           <>
             <Button size="sm" variant="primary" onClick={() => onDecide(report, "resolved")}>
               Resolve
             </Button>
             <Button size="sm" variant="outline" onClick={() => onDecide(report, "dismissed")}>
               Dismiss
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onDecide(report, "return_to_cs")}>
+              Return to CS
             </Button>
           </>
         )}
@@ -171,7 +190,7 @@ export function EvidenceView({ report }: { report: AdminReport }) {
       {report.isEscalatedSupportTicket ? (
         <div className="grid gap-2 text-sm">
           <Alert variant="info">This complaint was escalated by Customer Support for administrative review and enforcement.</Alert>
-          <p className="m-0 font-semibold text-foreground">Escalation Summary</p>
+          <p className="m-0 font-semibold text-foreground">{report.subject ?? "Escalation Summary"}</p>
           <p className="m-0 whitespace-pre-wrap break-words rounded-lg border border-border p-3 text-muted-foreground">
             {report.details}
           </p>
@@ -215,44 +234,54 @@ export function EvidenceView({ report }: { report: AdminReport }) {
   );
 }
 
-export async function loadEscalations(userId: string, signal?: AbortSignal): Promise<AdminReport[]> {
-  const tickets: unknown[] = [];
+type AdminSupportTicket = {
+  id: string;
+  ticketNumber?: string | null;
+  requesterName?: string | null;
+  requesterRole?: string | null;
+  reportedLandlordId?: string | null;
+  reportedLandlordName?: string | null;
+  category?: string | null;
+  subject?: string | null;
+  description?: string | null;
+  status: string;
+  escalationReason?: string | null;
+  recommendedAdminAction?: string | null;
+  adminResponse?: string | null;
+  supportResolutionNote?: string | null;
+  escalatedToAdminAt?: string | null;
+  createdAt?: string;
+  relatedListingId?: string | null;
+};
+
+export async function loadEscalations(userId: string, status: QueueStatus, signal?: AbortSignal): Promise<AdminReport[]> {
+  const tickets: AdminSupportTicket[] = [];
   const limit = 100;
   for (let offset = 0; ; offset += limit) {
-    const res = await fetch(`/api/support-desk/tickets?status=escalated&limit=${limit}&offset=${offset}`, {
+    const res = await fetch(`/api/admin/support?status=${ticketStatuses[status]}&limit=${limit}&offset=${offset}`, {
+      cache: "no-store",
       headers: { "x-expected-user-id": userId },
       signal,
     });
     if (!res.ok) throw new Error("Escalated support tickets could not be loaded. Please retry.");
     const json = await res.json();
-    if (!Array.isArray(json?.tickets)) throw new Error("Invalid response from support desk tickets.");
+    if (!Array.isArray(json?.tickets)) throw new Error("Invalid response from admin support tickets.");
     tickets.push(...json.tickets);
     if (json.tickets.length < limit) break;
   }
-  return (tickets as {
-    id: string;
-    requesterName?: string;
-    reportedLandlordId?: string;
-    reportedLandlordName?: string;
-    category?: string;
-    subject?: string;
-    description?: string;
-    escalationReason?: string;
-    recommendedAdminAction?: string;
-    supportResolutionNote?: string;
-    escalatedToAdminAt?: string;
-    createdAt?: string;
-    relatedListingId?: string;
-  }[]).map((t) => ({
+  return tickets.filter((t) => Boolean(t?.escalatedToAdminAt)).map((t) => ({
     id: t.id,
+    ticketNumber: t.ticketNumber,
+    subject: t.subject,
     reporterName: t.requesterName,
+    requesterRole: t.requesterRole,
     targetType: "support_escalation",
     targetUserId: t.reportedLandlordId,
     targetUserName: t.reportedLandlordName,
     category: t.category ?? "safety",
-    details: `${t.subject ?? ""}\n\n${t.description ?? ""}\n\nEscalation Reason: ${t.escalationReason ?? "None"}${t.recommendedAdminAction ? `\nRecommended action: ${label(t.recommendedAdminAction)}` : ""}`,
-    status: "open",
-    resolutionNote: t.supportResolutionNote,
+    details: `${t.description ?? ""}${t.escalationReason ? `\n\nEscalation reason: ${t.escalationReason}` : ""}`,
+    status: t.status === "closed" ? "dismissed" : t.status,
+    resolutionNote: t.adminResponse ?? t.supportResolutionNote,
     createdAt: t.escalatedToAdminAt || t.createdAt || new Date().toISOString(),
     isEscalatedSupportTicket: true,
     recommendedAdminAction: t.recommendedAdminAction,
@@ -262,9 +291,27 @@ export async function loadEscalations(userId: string, signal?: AbortSignal): Pro
   }));
 }
 
-export function AdminReportsQueue({ userId, initialStatus }: { userId: string; initialStatus?: string }) {
-  const [status, setStatus] = useState(tabs.some((t) => t.value === initialStatus) ? initialStatus! : "open");
-  const [page, setPage] = useState(1);
+async function loadReports(userId: string, status: QueueStatus, signal: AbortSignal): Promise<AdminReport[]> {
+  const reports: AdminReport[] = [];
+  const apiStatus = status === "open" ? "escalated" : status;
+  const limit = 100;
+  for (let offset = 0; ; offset += limit) {
+    const result = await adminCall<{ reports?: AdminReport[] }>(`/api/admin/reports?status=${apiStatus}&limit=${limit}&offset=${offset}`, userId, undefined, signal);
+    if (!result.ok) throw new Error(result.message);
+    if (!Array.isArray(result.data?.reports)) throw new Error("Invalid response from admin reports.");
+    reports.push(...result.data.reports);
+    if (result.data.reports.length < limit) return reports;
+  }
+}
+
+export function AdminReportsQueue({ userId, initialStatus, highlightTicketId, highlightReportId }: {
+  userId: string;
+  initialStatus?: string;
+  highlightTicketId?: string | null;
+  highlightReportId?: string | null;
+}) {
+  const [status, setStatus] = useState(() => tabs.find((t) => t.value === (initialStatus === "closed" ? "dismissed" : initialStatus))?.value ?? "open");
+  const [page, setPage] = useState<number | null>(null);
   const pageSize = 10;
   const [reports, setReports] = useState<AdminReport[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -276,41 +323,41 @@ export function AdminReportsQueue({ userId, initialStatus }: { userId: string; i
   const [unpublish, setUnpublish] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const highlightedRow = useRef<HTMLLIElement>(null);
+  const scrolledTo = useRef<string | null>(null);
+  const followsDeepLink = useRef(true);
+  const isHighlighted = useCallback((report: AdminReport) => (
+    report.id === (report.isEscalatedSupportTicket ? highlightTicketId : highlightReportId)
+  ), [highlightReportId, highlightTicketId]);
 
   useEffect(() => {
     const abort = new AbortController();
     (async () => {
       setReports(null);
       setError(null);
-      // Active Admin queue only shows reports escalated by Customer Support.
-      const apiStatus = status === "open" ? "escalated" : status;
-      const result = await adminCall<{ reports?: AdminReport[] }>(`/api/admin/reports?status=${apiStatus}`, userId, undefined, abort.signal);
-      if (abort.signal.aborted) return;
-      let combined: AdminReport[] = [];
-      if (result.ok) {
-        combined = Array.isArray(result.data.reports) ? [...result.data.reports] : [];
-      } else {
-        setError(result.message);
-        notify("error", "admin-reports-load", result.message);
-        return;
-      }
-
-      if (status === "open" || status === "all") {
-        try {
-          const mappedEscalations = await loadEscalations(userId, abort.signal);
-          combined = [...mappedEscalations, ...combined];
-        } catch (err) {
-          if (abort.signal.aborted) return;
-          const msg = err instanceof Error ? err.message : "Escalated complaints could not be loaded.";
-          setError(msg);
-          notify("error", "admin-reports-load", msg);
+      try {
+        // Active Admin queue only shows reports escalated by Customer Support.
+        const [tickets, abuseReports] = await Promise.all([
+          loadEscalations(userId, status, abort.signal),
+          loadReports(userId, status, abort.signal),
+        ]);
+        if (abort.signal.aborted) return;
+        const combined = [...tickets, ...abuseReports];
+        if (followsDeepLink.current && !initialStatus && (highlightTicketId || highlightReportId) && status === "open" && !combined.some(isHighlighted)) {
+          setStatus("all");
           return;
         }
+        setReports(combined);
+      } catch (err) {
+        if (abort.signal.aborted) return;
+        abort.abort();
+        const msg = err instanceof Error ? err.message : "Escalations could not be loaded.";
+        setError(msg);
+        notify("error", "admin-reports-load", msg);
       }
-      setReports(combined);
     })();
     return () => abort.abort();
-  }, [status, userId, reloadKey]);
+  }, [status, userId, reloadKey, initialStatus, highlightTicketId, highlightReportId, isHighlighted]);
 
   async function inspect(report: AdminReport) {
     if (report.isEscalatedSupportTicket) {
@@ -324,7 +371,7 @@ export function AdminReportsQueue({ userId, initialStatus }: { userId: string; i
   const decide = (report: AdminReport, decision: Decision) => {
     setDialog({ report, decision, operationId: newOperationId(), suspendOperationId: newOperationId(), unpublishOperationId: newOperationId() });
     setNote("");
-    const isEscalated = !!report.isEscalatedSupportTicket;
+    const isEscalated = decision === "resolved" && report.isEscalatedSupportTicket === true;
     const shouldSuspend = isEscalated && (report.recommendedAdminAction === "suspend_account" || report.recommendedAdminAction === "both");
     const shouldUnpublish = isEscalated && (report.recommendedAdminAction === "unpublish_listing" || report.recommendedAdminAction === "both");
     setSuspend(shouldSuspend);
@@ -342,31 +389,47 @@ export function AdminReportsQueue({ userId, initialStatus }: { userId: string; i
     if (!result.ok) { setDialogError(result.message); notify("error", "admin-report-decision", result.message); return; }
     const done = dialog;
     setDialog(null);
-    setReports((list) => list?.filter((r) => r.id !== done.report.id) ?? list);
-    notify("success", "admin-report-decision", done.decision === "resolved" ? "Report resolved." : "Report dismissed.");
+    setReports((list) => list?.filter((r) => reportKey(r) !== reportKey(done.report)) ?? list);
+    const item = done.report.isEscalatedSupportTicket ? "Support ticket" : "Report";
+    const outcome = done.decision === "return_to_cs" ? "returned to Customer Support" : done.decision;
+    notify("success", "admin-report-decision", `${item} ${outcome}.`);
     if (status === "all") setReloadKey((k) => k + 1);
   }
 
   const resolving = dialog?.decision === "resolved";
+  const returning = dialog?.decision === "return_to_cs";
+  const actionLabel = dialog ? decisionLabels[dialog.decision] : "";
+  const dialogItem = dialog?.report.isEscalatedSupportTicket ? "ticket" : "report";
   const totalPages = reports ? Math.max(1, Math.ceil(reports.length / pageSize)) : 1;
-  const validPage = Math.min(page, totalPages);
+  const linkedIndex = reports?.findIndex(isHighlighted) ?? -1;
+  const linkedPage = linkedIndex < 0 ? 1 : Math.floor(linkedIndex / pageSize) + 1;
+  const validPage = Math.min(page ?? linkedPage, totalPages);
   const paginatedReports = reports ? reports.slice((validPage - 1) * pageSize, validPage * pageSize) : [];
+  const linkedRow = paginatedReports.find(isHighlighted);
+  const linkedRowKey = linkedRow ? reportKey(linkedRow) : null;
 
-  return <section aria-label="Abuse reports" className="grid gap-4">
+  useEffect(() => {
+    if (!linkedRowKey || scrolledTo.current === linkedRowKey || !highlightedRow.current) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    highlightedRow.current.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "center" });
+    scrolledTo.current = linkedRowKey;
+  }, [linkedRowKey]);
+
+  return <section aria-label="Escalation queue" className="grid gap-4">
     <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
-      {tabs.map((t) => <Button key={t.value} size="sm" variant={status === t.value ? "primary" : "outline"} aria-pressed={status === t.value} onClick={() => { setStatus(t.value); setPage(1); }}>{t.label}</Button>)}
+      {tabs.map((t) => <Button key={t.value} size="sm" variant={status === t.value ? "primary" : "outline"} aria-pressed={status === t.value} onClick={() => { followsDeepLink.current = false; setStatus(t.value); setPage(1); }}>{t.label}</Button>)}
     </div>
     {error ? <Alert variant="error">{error} <Button size="sm" variant="outline" onClick={() => setReloadKey((k) => k + 1)}>Retry</Button></Alert>
       : reports === null ? <div className="grid gap-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28" />)}</div>
-      : reports.length === 0 ? <Empty>No reports match this filter.</Empty>
+      : reports.length === 0 ? <Empty>No escalations match this filter.</Empty>
       : <>
-          <ul className="m-0 grid list-none gap-3 p-0">{paginatedReports.map((r) => <ReportRow key={r.id} report={r} onInspect={inspect} onDecide={decide} />)}</ul>
-          <Pagination currentPage={page} totalPages={totalPages} totalItems={reports.length} pageSize={pageSize} onPageChange={setPage} />
+          <ul className="m-0 grid list-none gap-3 p-0">{paginatedReports.map((r) => <ReportRow key={reportKey(r)} report={r} onInspect={inspect} onDecide={decide} highlighted={isHighlighted(r)} rowRef={r === linkedRow ? highlightedRow : undefined} />)}</ul>
+          <Pagination currentPage={validPage} totalPages={totalPages} totalItems={reports.length} pageSize={pageSize} onPageChange={setPage} />
         </>}
     <Modal open={!!evidence} onClose={() => setEvidence(null)} title="Report evidence" description="Bounded snapshot captured when the report was filed." className="max-h-[calc(100dvh-2rem)] lg:max-h-[85dvh] overflow-y-auto">
       {evidence && <EvidenceView report={evidence} />}
     </Modal>
-    <Modal open={!!dialog} onClose={close} title={resolving ? "Resolve report" : "Dismiss report"} description="Your decision and note are recorded in the audit log." className="max-h-[calc(100dvh-2rem)] lg:max-h-[85dvh] overflow-y-auto">
+    <Modal open={!!dialog} onClose={close} title={returning ? actionLabel : `${actionLabel} ${dialogItem}`} description={returning ? "Returns this item to Customer Support for follow-up without notifying the requester." : "Your decision and note are recorded in the audit log."} className="max-h-[calc(100dvh-2rem)] lg:max-h-[85dvh] overflow-y-auto">
       <div className="grid gap-4">
         <AdminReasonField id="admin-report-note" label="Resolution note" value={note} min={5} onChange={setNote} disabled={saving} />
         {resolving && <>
@@ -376,7 +439,7 @@ export function AdminReportsQueue({ userId, initialStatus }: { userId: string; i
         {dialogError && <Alert variant="error">{dialogError}</Alert>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={close} disabled={saving}>Cancel</Button>
-          <Button variant={resolving && suspend ? "destructive" : "primary"} onClick={confirm} disabled={saving || reasonProblem(note, 5) !== null}>{saving ? "Saving…" : resolving ? "Resolve" : "Dismiss"}</Button>
+          <Button variant={resolving && suspend ? "destructive" : "primary"} onClick={confirm} disabled={saving || reasonProblem(note, 5) !== null}>{saving ? "Saving…" : actionLabel}</Button>
         </div>
       </div>
     </Modal>

@@ -28,8 +28,11 @@ export async function POST(request: Request, context: Context) {
   const { reportId } = await context.params;
   const input = await readJsonObject(request);
   const { suspendTargetUser = false, unpublishTargetListing = false } = input ?? {};
-  if (!input || !validUuid(reportId) || !validUuid(input.operationId) || (input.decision !== "resolved" && input.decision !== "dismissed")
+  if (!input || !validUuid(reportId) || !validUuid(input.operationId) || (input.decision !== "resolved" && input.decision !== "dismissed" && input.decision !== "return_to_cs")
     || typeof suspendTargetUser !== "boolean" || typeof unpublishTargetListing !== "boolean") return jsonError("Invalid report request.", 400);
+  if (input.decision === "return_to_cs" && (suspendTargetUser || unpublishTargetListing)) {
+    return jsonError("Cannot suspend or unpublish when returning a report to Customer Support.", 400);
+  }
   const note = typeof input.resolutionNote === "string" ? input.resolutionNote.trim() : "";
   if (note.length < 5 || note.length > 1000) return jsonError("Provide a resolution note of 5 to 1,000 characters.", 400);
   const { data, error } = await adminRpc(session.supabase, "admin_resolve_abuse_report", {
