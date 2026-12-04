@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BrowserDraftIntentRepository } from "./draft-retry-store";
 import { executeDraftSave, releaseDraftUpload, restartReleasedDraftUpload, type DraftIntentRepository, type DraftSaveIntent } from "./draft-save-client";
 
 function intent(overrides: Partial<DraftSaveIntent> = {}): DraftSaveIntent {
@@ -208,5 +209,98 @@ describe("durable draft save execution", () => {
     const fetcher = vi.fn();
     await expect(executeDraftSave(intent(), store, fetcher)).rejects.toThrow(/another tab/i);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the server error message when draft save returns a non-ok response", async () => {
+    const store = repository();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "Draft storage limit reached." }), { status: 409 }));
+    await expect(executeDraftSave(intent(), store, fetcher)).rejects.toThrow("Draft storage limit reached.");
+  });
+});
+
+function installMemoryIndexedDb() {
+  const stores = new Map<string, Map<string, Record<string, unknown>>>();
+  const keyPaths = new Map<string, string>();
+  const makeRequest = <T,>(result: T) => {
+    const req = { result, error: null, onsuccess: null as null | (() => void), onerror: null as null | (() => void) };
+    queueMicrotask(() => req.onsuccess?.());
+    return req as unknown as IDBRequest<T>;
+  };
+  const db = {
+    objectStoreNames: { contains: (name: string) => stores.has(name) },
+    createObjectStore(name: string, options: { keyPath: string }) {
+      stores.set(name, new Map());
+      keyPaths.set(name, options.keyPath);
+      return { createIndex: () => undefined };
+    },
+    transaction() {
+      const tx = {
+        oncomplete: null as null | (() => void),
+        onerror: null as null | (() => void),
+        onabort: null as null | (() => void),
+        objectStore(name: string) {
+          const map = stores.get(name)!;
+          const keyPath = keyPaths.get(name)!;
+          return {
+            get: (key: string) => makeRequest(map.get(key)),
+            put: (value: Record<string, unknown>) => { map.set(String(value[keyPath]), value); return makeRequest(undefined); },
+            delete: (key: string) => { map.delete(key); return makeRequest(undefined); },
+            index: (field: string) => ({
+              getAll: (value: unknown) => makeRequest([...map.values()].filter((row) => row[field] === value)),
+            }),
+          };
+        },
+      };
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+    close() {},
+  };
+  vi.stubGlobal("indexedDB", {
+    open() {
+      const req = { result: db, error: null, onupgradeneeded: null as null | (() => void), onsuccess: null as null | (() => void), onerror: null as null | (() => void), onblocked: null as null | (() => void) };
+      queueMicrotask(() => {
+        if (stores.size === 0) req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  });
+}
+
+describe("BrowserDraftIntentRepository multi-draft lifecycle", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("allows creating a second listing and switching restored drafts for the same landlord", async () => {
+    installMemoryIndexedDb();
+    const repo = new BrowserDraftIntentRepository();
+
+    // First listing created & completed
+    const first = intent({ id: "intent-1", operationId: "op-1" });
+    await repo.putPending(first);
+    await expect(repo.claimCreate("owner-a", "op-1")).resolves.toBe(true);
+    await repo.completeDraft("owner-a", "draft-1", 1);
+    await repo.deletePending("owner-a", "intent-1", first.storageVersion ?? 0);
+
+    // Second new listing on same browser must not be blocked by stale canonical row
+    const second = intent({ id: "intent-2", operationId: "op-2" });
+    await repo.putPending(second);
+    await expect(repo.claimCreate("owner-a", "op-2")).resolves.toBe(true);
+    await repo.completeDraft("owner-a", "draft-2", 1);
+    await repo.deletePending("owner-a", "intent-2", second.storageVersion ?? 0);
+
+    // Updating a different restored draft (draft-1) must not throw "Another draft is active"
+    await expect(repo.completeDraft("owner-a", "draft-1", 2)).resolves.toBeUndefined();
+    // Stale revision for the same active draft is still rejected
+    await expect(repo.completeDraft("owner-a", "draft-1", 1)).rejects.toThrow(/newer draft revision/i);
+  });
+
+  it("still blocks concurrent create while another tab's create is in-flight", async () => {
+    installMemoryIndexedDb();
+    const repo = new BrowserDraftIntentRepository();
+
+    await repo.putPending(intent({ id: "tab-1", operationId: "op-1" }));
+    await expect(repo.claimCreate("owner-a", "op-1")).resolves.toBe(true);
+    await expect(repo.claimCreate("owner-a", "op-2")).resolves.toBe(false);
   });
 });
