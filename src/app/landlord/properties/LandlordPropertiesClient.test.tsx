@@ -118,4 +118,21 @@ describe("LandlordPropertiesClient", () => {
     expect(html).toContain("Mark occupied");
     expect(html).toContain("Mark available");
   });
+
+  it("renders Archive listing action for active properties but not for drafts or already-archived properties", () => {
+    mockState.status = "";
+    const html = renderToStaticMarkup(
+      <LandlordPropertiesClient
+        properties={[
+          makeProp({ id: "p-live", title: "Live Condo", status: "published" }),
+          makeProp({ id: "draft-1", title: "Unsaved Draft", status: "draft", statusLabel: "Draft" }),
+          makeProp({ id: "p-old", title: "Old Condo", status: "archived", statusLabel: "Archived" }),
+        ]}
+      />
+    );
+
+    expect(html).toContain('aria-label="Archive Live Condo"');
+    expect(html).not.toContain('aria-label="Archive Unsaved Draft"');
+    expect(html).not.toContain('aria-label="Archive Old Condo"');
+  });
 });

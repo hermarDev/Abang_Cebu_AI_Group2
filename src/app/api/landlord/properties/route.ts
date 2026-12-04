@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidatePublicRentalsCache } from "@/server/rentals/public-rentals";
 import { invalidateLandlordPortfolioCache } from "@/server/landlord-portfolio-cache";
 import { landlordSubmissionsLimiter } from "@/server/api-limiters";
@@ -81,4 +82,90 @@ export async function POST(request: Request) {
     }
   } catch { /* ignore outside Next request context */ }
   return Response.json({ propertyId: data.property_id, status: "pending" }, { headers: noStoreHeaders });
+}
+
+export async function PATCH(request: Request) {
+  const session = await access(request);
+  if ("response" in session && session.response) return session.response;
+  const limit = landlordSubmissionsLimiter.checkDetailed(request, session.user.id);
+  if (!limit.allowed) {
+    return Response.json(
+      { error: "Too many property requests. Please wait a moment before trying again." },
+      { status: 429, headers: { ...noStoreHeaders, "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+  const parsed = await readBoundedJson(request, 16 * 1024);
+  if (!parsed.ok) {
+    return jsonError(
+      parsed.reason === "too_large" ? "Request is too large." : "Invalid archive request.",
+      parsed.reason === "too_large" ? 413 : 400,
+    );
+  }
+  const body = parsed.data;
+  if (
+    !body || typeof body !== "object" || Array.isArray(body) ||
+    !("propertyId" in body) || typeof body.propertyId !== "string" || !uuidPattern.test(body.propertyId) ||
+    !("action" in body) || body.action !== "archive"
+  ) {
+    return jsonError("Invalid archive request.", 400);
+  }
+
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+
+  const { data: prop, error: propError } = await admin
+    .from("properties")
+    .select("id,status")
+    .eq("id", body.propertyId)
+    .eq("landlord_id", session.user.id)
+    .maybeSingle();
+
+  if (propError) {
+    return jsonError("Property could not be archived. Please retry.", 503);
+  }
+
+  if (prop) {
+    if (prop.status !== "archived") {
+      const { error: updateError } = await admin
+        .from("properties")
+        .update({ status: "archived", updated_at: now })
+        .eq("id", body.propertyId)
+        .eq("landlord_id", session.user.id);
+      if (updateError) {
+        return jsonError("Property could not be archived. Please retry.", 503);
+      }
+    }
+  } else {
+    const { data: listing, error: listingError } = await admin
+      .from("listings")
+      .select("id,status")
+      .eq("id", body.propertyId)
+      .eq("owner_id", session.user.id)
+      .maybeSingle();
+    if (listingError) {
+      return jsonError("Property could not be archived. Please retry.", 503);
+    }
+    if (!listing) {
+      return jsonError("Property not found.", 404);
+    }
+    if (listing.status !== "archived") {
+      const { error: updateError } = await admin
+        .from("listings")
+        .update({ status: "archived", is_available: false, published_at: null, updated_at: now })
+        .eq("id", body.propertyId)
+        .eq("owner_id", session.user.id);
+      if (updateError) {
+        return jsonError("Property could not be archived. Please retry.", 503);
+      }
+    }
+  }
+
+  invalidatePublicRentalsCache();
+  invalidateLandlordPortfolioCache(session.user.id);
+  try {
+    for (const path of ["/landlord/dashboard", "/landlord/properties", "/landlord/map", "/"]) {
+      revalidatePath(path);
+    }
+  } catch { /* ignore outside Next request context */ }
+  return Response.json({ propertyId: body.propertyId, status: "archived" }, { headers: noStoreHeaders });
 }
