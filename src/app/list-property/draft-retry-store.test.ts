@@ -295,12 +295,17 @@ describe("BrowserDraftIntentRepository multi-draft lifecycle", () => {
     await expect(repo.completeDraft("owner-a", "draft-1", 1)).rejects.toThrow(/newer draft revision/i);
   });
 
-  it("still blocks concurrent create while another tab's create is in-flight", async () => {
+  it("still blocks concurrent create while another tab's create is in-flight and unlocks when discarded", async () => {
     installMemoryIndexedDb();
     const repo = new BrowserDraftIntentRepository();
 
-    await repo.putPending(intent({ id: "tab-1", operationId: "op-1" }));
+    const first = intent({ id: "tab-1", operationId: "op-1" });
+    await repo.putPending(first);
     await expect(repo.claimCreate("owner-a", "op-1")).resolves.toBe(true);
     await expect(repo.claimCreate("owner-a", "op-2")).resolves.toBe(false);
+
+    // Discarding the failed create clears the abandoned canonical lock
+    await repo.deletePending("owner-a", "tab-1", first.storageVersion ?? 0);
+    await expect(repo.claimCreate("owner-a", "op-2")).resolves.toBe(true);
   });
 });
