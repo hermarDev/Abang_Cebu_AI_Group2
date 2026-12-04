@@ -6,29 +6,39 @@ Support tickets and abuse reports need first-line triage, and some tickets can b
 
 ## Decision
 
-Customer Support owns first-line triage. An explicit `escalate_to_admin` action records the reason, may recommend an action, and puts the item in the Administrator escalation queue. Administrator dashboard triage counts include only escalated items. The escalation queue is the default triage view. Existing Administrator status filters remain available for lookup and follow-up.
+Customer Support owns first-line triage. An explicit `escalate_to_admin` action records the reason, may recommend an action, and puts the item in the unified Administrator **Escalation Queue** at `/admin/reports` (sidebar label **Reports**, default tab **Escalated**). `/admin/support` redirects to `/admin/reports` (preserving `?ticket=` as `?ticketId=`).
+
+Administrator queue visibility is strictly limited to escalated items (`escalated_to_admin_at IS NOT NULL`) across all tabs (`Escalated`, `Resolved`, `Dismissed`, `All`), so routine CS-only items never leak into Admin's workspace. Administrator dashboard triage KPI shows the combined active escalation count (`openReportCount + openSupportTicketCount`, labeled **Escalated reports & tickets**) matching `/admin/reports`.
+
+On escalated items (both support tickets and abuse reports), Administrators have three symmetric actions: **Resolve** (with optional Suspend Account / Unpublish Listing enforcement), **Dismiss**, and **Return to CS** (hands ownership back to Customer Support with an internal note when enforcement is not needed).
 
 ## State machine
 
-| Item | Triage action | Allowed starting states | Result |
-| --- | --- | --- | --- |
-| Support ticket | `claim` | `open` | `in_progress`, assigned to the acting staff member |
-| Support ticket | `reply` | `open`, `in_progress`, `awaiting_landlord` | `open` moves to `in_progress`. Other states are preserved. |
-| Support ticket | `request_landlord_response` | `open`, `in_progress` | `awaiting_landlord`. A response from the designated landlord returns it to `in_progress`. |
-| Support ticket | `resolve`, `dismiss`, `escalate_to_admin` | `open`, `in_progress`, `awaiting_landlord` | `resolved`, `closed` (Dismissed), or `escalated`, respectively |
-| Abuse report | `start_review` | `open` | `in_review` |
-| Abuse report | `resolve`, `dismiss`, `escalate_to_admin` | `open`, `in_review` | `resolved`, `dismissed`, or `escalated`, respectively |
+| Item | Action | Actor | Allowed starting states | Result |
+| --- | --- | --- | --- | --- |
+| Support ticket | `claim` | CS / Admin | `open` | `in_progress`, assigned to acting staff |
+| Support ticket | `reply` | CS / Admin | `open`, `in_progress`, `awaiting_landlord` | `open` moves to `in_progress`. Other states preserved. |
+| Support ticket | `request_landlord_response` | CS / Admin | `open`, `in_progress` | `awaiting_landlord`. Landlord reply returns it to `in_progress`. |
+| Support ticket | `resolve`, `dismiss`, `escalate_to_admin` | CS / Admin | `open`, `in_progress`, `awaiting_landlord` | `resolved`, `closed` (Dismissed), or `escalated` |
+| Support ticket | Admin Resolve / Dismiss | Admin | `escalated` | `resolved` or `closed`, records `admin_response` + audit log |
+| Support ticket | Admin Return to CS | Admin | `escalated` | `in_progress`, records internal admin note + audit log |
+| Abuse report | `start_review` | CS / Admin | `open` | `in_review` |
+| Abuse report | `resolve`, `dismiss`, `escalate_to_admin` | CS / Admin | `open`, `in_review` | `resolved`, `dismissed`, or `escalated` |
+| Abuse report | Admin Resolve / Dismiss | Admin | `escalated` | `resolved` or `dismissed`, records `resolution_note` + optional enforcement + audit log |
+| Abuse report | Admin Return to CS | Admin | `escalated` | `in_review`, records internal admin note + audit log |
 
-Triage rejects transitions outside these starting states. Administrator follow-up on escalated items belongs to the moderation workflow.
+Customer Support triage rejects transitions on `escalated`, `resolved`, `closed`, or `dismissed` items.
 
 ## Notification routing
 
 | Event | Allowed recipients | Forbidden recipients |
 | --- | --- | --- |
 | New ticket or abuse report | Active Customer Support profiles other than the submitter | Administrators, suspended Customer Support profiles, the submitter, and other users |
-| Ticket status change or changed staff reply | The requester, if present, with one requester notification per qualifying update | Everyone else for the requester update |
-| Landlord Inquiry | The designated active landlord. Use the supplied or recorded reported landlord, with the related listing owner as fallback. The requester separately receives the ticket status update. | Administrators as staff recipients, unrelated landlords, and suspended landlords as inquiry recipients |
-| Ticket or abuse report escalation | Active Administrators for the escalation alert. A ticket escalation also triggers the requester status update. | Suspended Administrators and non-Administrators for the escalation alert |
+| Ticket status change or changed staff reply (excluding Return to CS) | The requester, if present, with one requester notification per qualifying update | Everyone else for the requester update |
+| Landlord Inquiry | The designated active landlord (reported landlord or related listing owner fallback). Requester separately receives the ticket status update. | Administrators as staff recipients, unrelated landlords, and suspended landlords |
+| Ticket or abuse report escalation | Active Administrators (ticket link: `/admin/reports?ticketId=<id>`, report link: `/admin/reports?reportId=<id>`). Ticket escalation also triggers requester status update. | Suspended Administrators and non-Administrators for the escalation alert |
+| Admin Resolve / Dismiss on escalated item | Handling Customer Support staff (`handled_by_support_id`, if active) with link back to `/support-desk/tickets`. Ticket resolve/dismiss also notifies the requester. | Suspended CS profiles, unrelated staff |
+| Admin Return to CS on escalated item | Handling Customer Support staff (`handled_by_support_id`, if active) with link back to `/support-desk/tickets`. Internal handoff only. | Requester (no noisy status ping-pong), suspended CS profiles, unrelated staff |
 
 Routine triage sends no Administrator alert. If no active Customer Support recipient is eligible at intake, there is no fallback Administrator alert.
 

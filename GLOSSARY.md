@@ -10,10 +10,16 @@ AbangCebuAI uses this context to triage support requests, mediate disputes, and 
 The staff role responsible for first-line triage, requester replies, landlord mediation, and escalation.
 
 **Administrator** (`admin`)
-The staff role responsible for reviewing escalations and deciding whether to take enforcement action on accounts or listings.
+The staff role responsible for reviewing escalations in the **Escalation Queue**, deciding whether to take enforcement action on accounts or listings, or returning an item to **Customer Support**.
 
 **CS-First Routing**
-New support tickets and abuse reports notify active **Customer Support** profiles other than the submitter. They enter the **Administrator** escalation queue and notify active **Administrators** only after `escalate_to_admin`.
+New support tickets and abuse reports notify active **Customer Support** profiles other than the submitter. They enter the **Escalation Queue** and notify active **Administrators** only after an explicit **Escalation**. Routine items that were never escalated never appear in the **Escalation Queue**.
+
+**Escalation Queue**
+The single **Administrator** moderation workspace that holds escalated abuse reports and escalated support tickets, including their escalated history (open escalations, resolved, and dismissed).
+
+**Return to CS**
+An **Administrator** decision on an escalated item indicating that administrative enforcement is not needed and handing ownership back to **Customer Support** with a note, notifying the handling **Customer Support** staff member.
 
 ### Triage and moderation
 
