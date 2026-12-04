@@ -19,6 +19,7 @@ export type SupportDeskAbuseReport = {
   escalatedToAdminAt?: string | null;
   escalationReason?: string | null;
   recommendedAdminAction?: string | null;
+  adminReturnNote?: string | null;
   resolutionNote?: string | null;
   resolvedAt?: string | null;
   createdAt: string;
@@ -128,6 +129,12 @@ export function SupportDeskAbuseReports({
                 <Badge variant="outline">{formatLabel(report.category)}</Badge>
                 <Badge variant="outline">{formatLabel(report.targetType)}</Badge>
               </div>
+              {report.adminReturnNote && (
+                <section className="rounded-lg border border-action/30 bg-action/10 p-3 text-sm text-foreground">
+                  <h3 className="m-0 font-semibold">Returned by Admin</h3>
+                  <p className="m-0 mt-1 whitespace-pre-wrap">{report.adminReturnNote}</p>
+                </section>
+              )}
               <dl className="m-0 grid gap-3 rounded-lg border border-border bg-muted/30 p-3 text-sm sm:grid-cols-2">
                 <div>
                   <dt className="text-muted-foreground">Reporter</dt>

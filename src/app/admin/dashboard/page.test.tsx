@@ -50,7 +50,7 @@ describe("admin dashboard", () => {
       ["Pending review", 7, "/admin/reviews?status=pending"], ["Approved / Live", 12, "/admin/reviews?status=approved"],
       ["Changes requested", 3, "/admin/reviews?status=rejected"], ["Archived listings", 2, "/admin/reviews?status=archived"],
       ["Active renters", 40, "/admin/accounts?role=renter&amp;status=active"], ["Active landlords", 9, "/admin/accounts?role=landlord&amp;status=active"],
-      ["Suspended accounts", 1, "/admin/accounts?status=suspended"], ["Open abuse reports", 5, "/admin/reports?status=open"],
+      ["Suspended accounts", 1, "/admin/accounts?status=suspended"],
     ] as const) expect(html).toMatch(new RegExp(`href="${href.replace("?", "\\?")}"[^>]*>\\s*<span[^>]*>${label}</span><span[^>]*>${count}</span>`));
     expect(html).toContain("Approved");
     expect(html).toContain("Ada Admin");
@@ -58,13 +58,27 @@ describe("admin dashboard", () => {
     for (const href of ["/admin/reviews", "/admin/accounts", "/admin/reports"]) expect(html).toContain(`href="${href}`);
     for (const [label, count, href] of [
       ["Pending reviews", 7, "/admin/reviews?status=pending"],
-      ["Open reports", 5, "/admin/reports?status=open"],
       ["Live listings", 12, "/admin/reviews?status=approved"],
       ["Active accounts", 49, "/admin/accounts?role=&amp;status=active"],
     ] as const) {
       expect(html).toMatch(
         new RegExp(`href="${href.replace("?", "\\?")}"[^>]*>[\\s\\S]*?tabular-nums[^>]*>${count}<[\\s\\S]*?${label}`),
       );
+    }
+  });
+  it.each([
+    { data: { ...overview, openSupportTicketCount: 4 }, count: 9 },
+    { data: { ...overview, openSupportTicketCount: 0 }, count: 5 },
+    { data: overview, count: 5 },
+    { data: { ...overview, openReportCount: 0 }, count: 0 },
+  ])("shows $count active escalations across dashboard queue links", async ({ data, count }) => {
+    mocks.rpc.mockResolvedValueOnce({ data, error: null });
+    const html = renderToStaticMarkup(await AdminDashboardPage());
+    const links = html.match(/<a\b[^>]*href="\/admin\/reports\?status=open"[^>]*>.*?<\/a>/g) ?? [];
+    expect(links).toHaveLength(3);
+    for (const link of links) {
+      expect(link).toContain("Escalated reports &amp; tickets");
+      expect(link).toContain(`>${count}<`);
     }
   });
   it("keeps recent activity compact and links to the full audit log", async () => {
@@ -84,6 +98,7 @@ describe("admin dashboard", () => {
   it.each([
     { data: null, error: { message: "timeout" } },
     { data: { ...overview, pendingReviewCount: null }, error: null },
+    { data: { ...overview, openSupportTicketCount: "4" }, error: null },
     { data: { ...overview, recentAuditEntries: null }, error: null },
   ])("shows an error for a resolved RPC failure or malformed overview", async (result) => {
     mocks.rpc.mockResolvedValueOnce(result);

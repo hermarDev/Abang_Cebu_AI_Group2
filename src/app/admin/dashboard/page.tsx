@@ -20,7 +20,12 @@ import { AdminWorkspaceLayout } from "@/features/admin/AdminWorkspaceLayout";
 
 export const dynamic = "force-dynamic";
 
-type Overview = Record<string, number> & { recentAuditEntries?: AuditEntry[] };
+type Overview = Record<(typeof kpis)[number]["key"], number> & {
+  openSupportTicketCount?: number;
+  recentAuditEntries: AuditEntry[];
+};
+
+const escalatedQueueLabel = "Escalated reports & tickets";
 
 // Canonical 8 KPIs required by tests and full system filtering
 const kpis = [
@@ -31,21 +36,22 @@ const kpis = [
   { key: "activeRenterCount", label: "Active renters", href: "/admin/accounts?role=renter&status=active" },
   { key: "activeLandlordCount", label: "Active landlords", href: "/admin/accounts?role=landlord&status=active" },
   { key: "suspendedAccountCount", label: "Suspended accounts", href: "/admin/accounts?status=suspended" },
-  { key: "openReportCount", label: "Open abuse reports", href: "/admin/reports?status=open" },
-];
+  { key: "openReportCount", label: escalatedQueueLabel, href: "/admin/reports?status=open" },
+] as const;
 
 async function loadOverview(supabase: Awaited<ReturnType<typeof createClient>>): Promise<Overview | null> {
   try {
     const { data, error } = await (supabase as unknown as { rpc: (fn: string) => Promise<{ data: unknown; error: unknown }> }).rpc("admin_dashboard_overview");
+    if (error || !data || typeof data !== "object" || Array.isArray(data)) return null;
+
+    const payload = data as Partial<Record<keyof Overview, unknown>>;
+    const { openSupportTicketCount, recentAuditEntries } = payload;
     if (
-      !error &&
-      data &&
-      typeof data === "object" &&
-      !Array.isArray(data) &&
-      kpis.every(({ key }) => typeof (data as Record<string, unknown>)[key] === "number" && Number.isFinite((data as Record<string, number>)[key])) &&
-      Array.isArray((data as Record<string, unknown>).recentAuditEntries)
+      kpis.every(({ key }) => Number.isFinite(payload[key])) &&
+      (openSupportTicketCount === undefined || Number.isFinite(openSupportTicketCount)) &&
+      Array.isArray(recentAuditEntries)
     ) {
-      return data as Overview;
+      return payload as Overview;
     }
   } catch {
     // Show a retryable error without exposing provider details.
@@ -65,7 +71,7 @@ export default async function AdminDashboardPage() {
   const recent = overview?.recentAuditEntries ?? [];
 
   const pendingCount = overview?.pendingReviewCount ?? 0;
-  const openReportsCount = overview?.openReportCount ?? 0;
+  const escalatedQueueCount = (overview?.openReportCount ?? 0) + (overview?.openSupportTicketCount ?? 0);
   const liveCount = overview?.approvedLiveCount ?? 0;
   const activeAccountsCount = (overview?.activeRenterCount ?? 0) + (overview?.activeLandlordCount ?? 0);
 
@@ -111,8 +117,8 @@ export default async function AdminDashboardPage() {
               />
               <DashboardStatCard
                 href="/admin/reports?status=open"
-                label="Open reports"
-                value={openReportsCount}
+                label={escalatedQueueLabel}
+                value={escalatedQueueCount}
                 iconToneClassName="bg-rose-500/10 text-rose-600 dark:text-rose-400"
                 icon={<Flag size={20} aria-hidden="true" />}
               />
@@ -176,18 +182,16 @@ export default async function AdminDashboardPage() {
                       <ShieldAlert size={18} aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <p className="m-0 text-sm font-semibold text-foreground group-hover:text-action truncate">
-                        Reports and moderation
+                      <p className="m-0 text-sm font-semibold text-foreground group-hover:text-action">
+                        {escalatedQueueLabel}
                       </p>
-                      <p className="m-0 text-xs text-muted-foreground truncate">Review unresolved safety concerns</p>
+                      <p className="m-0 text-xs text-muted-foreground">Review items escalated to Admin</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {openReportsCount > 0 && (
-                      <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-xs font-bold text-rose-600 dark:text-rose-400">
-                        {openReportsCount}
-                      </span>
-                    )}
+                    <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-xs font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                      {escalatedQueueCount}
+                    </span>
                     <ChevronRight size={16} className="text-muted-foreground transition group-hover:translate-x-0.5" aria-hidden="true" />
                   </div>
                 </Link>
@@ -210,7 +214,7 @@ export default async function AdminDashboardPage() {
                 >
                   <span className="text-xs sm:text-sm text-muted-foreground">{label}</span>
                   <span className="text-2xl sm:text-3xl font-bold tabular-nums">
-                    {typeof overview[key] === "number" ? overview[key] : 0}
+                    {key === "openReportCount" ? escalatedQueueCount : overview[key]}
                   </span>
                 </Link>
               ))}
