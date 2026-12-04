@@ -133,17 +133,20 @@ export class BrowserDraftIntentRepository implements DraftIntentRepository {
 
   async claimCreate(ownerId: string, operationId: string): Promise<boolean> {
     const database = await this.open();
-    const transaction = database.transaction("canonical", "readwrite");
+    const transaction = database.transaction(["pending", "canonical"], "readwrite");
     const store = transaction.objectStore("canonical");
     const current = await requestResult(store.get(ownerId)) as CanonicalDraft | undefined;
-    if (!current) {
-      store.put({ ownerId, createOperationId: operationId, draftId: null, revision: null } satisfies CanonicalDraft);
-      await transactionDone(transaction);
-      return true;
+    if (current && current.draftId === null && current.createOperationId && current.createOperationId !== operationId) {
+      const pending = await requestResult(transaction.objectStore("pending").index("ownerId").getAll(ownerId)) as DraftSaveIntent[];
+      const stillInFlight = pending.some((item) => !item.draftId && item.operationId === current.createOperationId);
+      if (stillInFlight) {
+        await transactionDone(transaction);
+        return false;
+      }
     }
-    const claimed = current.createOperationId === operationId;
+    store.put({ ownerId, createOperationId: operationId, draftId: null, revision: null } satisfies CanonicalDraft);
     await transactionDone(transaction);
-    return claimed;
+    return true;
   }
 
   async completeDraft(ownerId: string, draftId: string, revision: number): Promise<void> {
@@ -151,9 +154,12 @@ export class BrowserDraftIntentRepository implements DraftIntentRepository {
     const transaction = database.transaction("canonical", "readwrite");
     const store = transaction.objectStore("canonical");
     const current = await requestResult(store.get(ownerId)) as CanonicalDraft | undefined;
-    if (current?.draftId && current.draftId !== draftId) throw new Error("Another draft is active in browser storage.");
-    if (current?.revision && current.revision > revision) throw new Error("A newer draft revision is already stored.");
-    store.put({ ownerId, createOperationId: current?.createOperationId ?? null, draftId, revision } satisfies CanonicalDraft);
+    if (current?.draftId === draftId && current.revision && current.revision > revision) {
+      await transactionDone(transaction);
+      throw new Error("A newer draft revision is already stored.");
+    }
+    const createOperationId = current?.draftId === draftId || current?.draftId === null ? (current.createOperationId ?? null) : null;
+    store.put({ ownerId, createOperationId, draftId, revision } satisfies CanonicalDraft);
     await transactionDone(transaction);
   }
 

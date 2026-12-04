@@ -546,8 +546,10 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
         // list refresh is best-effort; the save succeeded
       }
       return { ...saved, message: files.length ? "Draft and files saved." : "Draft saved.", recovered: false };
-    } catch {
-      const message = "The save outcome could not be confirmed. Your entries were kept.";
+    } catch (error) {
+      const message = error instanceof Error && error.name !== "TypeError" && error.message
+        ? error.message
+        : "The save outcome could not be confirmed. Your entries were kept.";
       setNotice({ success: false, text: message });
       notify("error", "property-draft-save", message);
       return null;

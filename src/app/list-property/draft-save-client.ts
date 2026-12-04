@@ -76,6 +76,14 @@ export async function restartReleasedDraftUpload(intent: DraftSaveIntent, operat
   intent.files = intent.files.map((item) => item === file ? { ...item, operationId: newOperationId, released: false } : item);
 }
 
+async function readResponseError(response: Response, fallback: string): Promise<string> {
+  const body: unknown = await response.json().catch(() => null);
+  if (body && typeof body === "object" && "error" in body && typeof body.error === "string" && body.error.trim()) {
+    return body.error;
+  }
+  return fallback;
+}
+
 export async function executeDraftSave(
   intent: DraftSaveIntent,
   repository: DraftIntentRepository,
@@ -97,7 +105,7 @@ export async function executeDraftSave(
       headers: { "content-type": "application/json", "x-expected-user-id": intent.ownerId },
       body: JSON.stringify({ operationId: intent.operationId, payload: intent.payload }),
     });
-    if (!response.ok) throw new Error(response.status === 409 ? "This draft conflicts with an earlier save." : "Draft could not be saved.");
+    if (!response.ok) throw new Error(await readResponseError(response, response.status === 409 ? "This draft conflicts with an earlier save." : "Draft could not be saved."));
     const body: unknown = await response.json();
     if (!body || typeof body !== "object" || !("id" in body) || typeof body.id !== "string") throw new Error("Draft save could not be confirmed.");
     draftId = body.id;
@@ -114,7 +122,7 @@ export async function executeDraftSave(
       headers: { "content-type": "application/json", "x-expected-user-id": intent.ownerId },
       body: JSON.stringify({ draftId, operationId: intent.operationId, revision, payload: intent.payload }),
     });
-    if (!response.ok) throw new Error(response.status === 409 ? "This draft changed elsewhere. Reload the saved draft before retrying." : "Draft could not be saved.");
+    if (!response.ok) throw new Error(await readResponseError(response, response.status === 409 ? "This draft changed elsewhere. Reload the saved draft before retrying." : "Draft could not be saved."));
     const body: unknown = await response.json();
     if (!body || typeof body !== "object" || !("revision" in body) || !Number.isSafeInteger(body.revision) || (body.revision as number) < 1) throw new Error("Draft save could not be confirmed.");
     revision = body.revision as number;
@@ -140,7 +148,7 @@ export async function executeDraftSave(
       headers: { "x-expected-user-id": intent.ownerId },
       body,
     });
-    if (!response.ok) throw new Error(response.status === 409 ? "This file conflicts with an earlier upload." : "One or more files could not be saved.");
+    if (!response.ok) throw new Error(await readResponseError(response, response.status === 409 ? "This file conflicts with an earlier upload." : "One or more files could not be saved."));
     const acknowledgement: unknown = await response.json();
     if (!acknowledgement || typeof acknowledgement !== "object" || !("sha256" in acknowledgement) || acknowledgement.sha256 !== sha256 || !("sizeBytes" in acknowledgement) || acknowledgement.sizeBytes !== fileIntent.file.size || !("contentType" in acknowledgement) || acknowledgement.contentType !== fileIntent.file.type) throw new Error("File integrity could not be confirmed. Retry the same upload.");
   }
