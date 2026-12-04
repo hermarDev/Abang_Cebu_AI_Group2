@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { landlordSubmissionsLimiter } from "@/server/api-limiters";
-import { POST } from "./route";
+import { PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(async (): Promise<{ data: { user: { id: string } | null }; error: unknown }> => ({ data: { user: { id: "landlord-1" } }, error: null })),
@@ -8,9 +8,26 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({ data: { property_id: "prop-1" }, error: null })),
   submission: vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({ data: { property_id: "prop-1", status: "pending", draft_id: "22222222-2222-4222-8222-222222222222", expected_revision: 1 }, error: null })),
   revalidatePath: vi.fn(),
+  adminPropSelect: vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({ data: { id: "33333333-3333-4333-8333-333333333333", status: "approved" }, error: null })),
+  adminPropUpdate: vi.fn(async (): Promise<{ error: unknown }> => ({ error: null })),
+  adminListingSelect: vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({ data: null, error: null })),
+  adminListingUpdate: vi.fn(async (): Promise<{ error: unknown }> => ({ error: null })),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser }, from: (table: string) => table === "profiles" ? { select: () => ({ eq: () => ({ maybeSingle: mocks.profile }) }) } : { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.submission }) }) }) }, rpc: mocks.rpc }) }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => table === "properties"
+      ? {
+          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.adminPropSelect }) }) }),
+          update: () => ({ eq: () => ({ eq: mocks.adminPropUpdate }) }),
+        }
+      : {
+          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.adminListingSelect }) }) }),
+          update: () => ({ eq: () => ({ eq: mocks.adminListingUpdate }) }),
+        },
+  }),
+}));
 
 function request(body: unknown, user = "landlord-1") {
   return new Request("http://localhost/api/landlord/properties", { method: "POST", headers: { "content-type": "application/json", "x-expected-user-id": user }, body: JSON.stringify(body) });
@@ -82,5 +99,27 @@ describe("landlord property submission", () => {
     expect(await limited.json()).toEqual({
       error: "Too many property submission attempts. Please wait a moment before trying again.",
     });
+  });
+
+  it("archives an owned property via PATCH and rejects invalid or unowned requests", async () => {
+    const patchReq = (body: unknown) =>
+      new Request("http://localhost/api/landlord/properties", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-expected-user-id": "landlord-1" },
+        body: JSON.stringify(body),
+      });
+
+    const ok = await PATCH(patchReq({ propertyId: "33333333-3333-4333-8333-333333333333", action: "archive" }));
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ propertyId: "33333333-3333-4333-8333-333333333333", status: "archived" });
+    expect(mocks.adminPropUpdate).toHaveBeenCalledTimes(1);
+
+    mocks.adminPropSelect.mockResolvedValueOnce({ data: null, error: null });
+    mocks.adminListingSelect.mockResolvedValueOnce({ data: null, error: null });
+    const missing = await PATCH(patchReq({ propertyId: "44444444-4444-4444-8444-444444444444", action: "archive" }));
+    expect(missing.status).toBe(404);
+
+    const bad = await PATCH(patchReq({ propertyId: "not-a-uuid", action: "archive" }));
+    expect(bad.status).toBe(400);
   });
 });

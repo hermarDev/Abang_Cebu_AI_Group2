@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  Archive,
   Building2,
   Ellipsis,
   Eye,
@@ -12,6 +13,7 @@ import {
   MapPinned,
   Pencil,
 } from "lucide-react";
+import { notify } from "@/components/ui/AppToaster";
 import { cn } from "@/lib/utils";
 import type { LandlordManagedProperty, LandlordPortfolioErrors } from "@/server/landlord-properties";
 import { formatListingAddress, formatPropertyType } from "@/features/landlord/property-display";
@@ -73,6 +75,34 @@ export function LandlordPropertiesClient({
   const [selectedProperty, setSelectedProperty] = useState<LandlordManagedProperty | null>(null);
   const [unitAvailability, setUnitAvailability] = useState<Record<string, boolean>>({});
   const [togglingUnitId, setTogglingUnitId] = useState<string | null>(null);
+  const [archivedIds, setArchivedIds] = useState<Record<string, boolean>>({});
+  const [archivingId, setArchivingId] = useState<string | null>(null);
+
+  const handleArchive = async (property: LandlordManagedProperty) => {
+    if (archivingId) return;
+    if (!window.confirm(`Archive "${property.title}"? It will be hidden from renters and moved to the Archived tab.`)) {
+      return;
+    }
+    setArchivingId(property.id);
+    try {
+      const res = await fetch("/api/landlord/properties", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ propertyId: property.id, action: "archive" }),
+      });
+      const data: { error?: string } | null = await res.json().catch(() => null);
+      if (!res.ok) {
+        notify("error", "landlord-property-archive", data?.error || "Could not archive property. Please try again.");
+        return;
+      }
+      setArchivedIds((prev) => ({ ...prev, [property.id]: true }));
+      notify("success", "landlord-property-archive", `"${property.title}" archived.`);
+    } catch {
+      notify("error", "landlord-property-archive", "Could not archive property. Please try again.");
+    } finally {
+      setArchivingId(null);
+    }
+  };
 
   const handleToggleUnit = async (unitId: string, currentAvailable: boolean) => {
     setTogglingUnitId(unitId);
@@ -106,27 +136,37 @@ export function LandlordPropertiesClient({
     }
   }, [highlightId]);
 
+  const effectiveProperties = useMemo(
+    () =>
+      properties.map((p) =>
+        archivedIds[p.id]
+          ? { ...p, status: "archived" as const, statusLabel: "Archived", isAvailable: false, hasPendingRevision: false }
+          : p
+      ),
+    [properties, archivedIds]
+  );
+
   // Counts per tab
   const counts = useMemo(() => {
     const map: Record<TabKey, number> = {
-      all: properties.length,
+      all: effectiveProperties.length,
       published: 0,
       pending: 0,
       rejected: 0,
       draft: 0,
       archived: 0,
     };
-    for (const p of properties) {
+    for (const p of effectiveProperties) {
       if (p.status in map) map[p.status]++;
       if (p.hasPendingRevision && p.status !== "pending") map.pending++;
     }
     return map;
-  }, [properties]);
+  }, [effectiveProperties]);
 
   const filtered = useMemo(() => {
     const tabDef = TABS.find((t) => t.key === activeTab) ?? TABS[0];
-    return properties.filter(tabDef.filter);
-  }, [properties, activeTab]);
+    return effectiveProperties.filter(tabDef.filter);
+  }, [effectiveProperties, activeTab]);
 
   // Convert managed property to synthetic RentalResult for preview sheet
   const previewRental: RentalResult | null = useMemo(() => {
@@ -428,6 +468,18 @@ export function LandlordPropertiesClient({
                       <Eye size={14} aria-hidden="true" />
                       <span>Inspect preview</span>
                     </button>
+                    {property.status !== "draft" && property.status !== "archived" && (
+                      <button
+                        type="button"
+                        disabled={archivingId === property.id}
+                        onClick={() => void handleArchive(property)}
+                        aria-label={`Archive ${property.title}`}
+                        className="inline-flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                      >
+                        <Archive size={14} aria-hidden="true" />
+                        <span>{archivingId === property.id ? "Archiving…" : "Archive listing"}</span>
+                      </button>
+                    )}
                   </div>
                 </details>
               </div>
