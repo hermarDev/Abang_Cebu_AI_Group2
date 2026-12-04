@@ -117,14 +117,30 @@ END $$;
 SELECT set_config('request.jwt.claim.sub', 'a7000000-0000-4000-8000-000000000004', true);
 DO $$
 DECLARE
+  rid uuid;
+BEGIN
+  FOR rid IN
+    SELECT id FROM public.abuse_reports
+    WHERE operation_id IN ('f7000000-0000-4000-8000-000000000001', 'f7000000-0000-4000-8000-000000000002')
+  LOOP
+    PERFORM public.support_desk_act_on_abuse_report(rid, gen_random_uuid(), 'escalate_to_admin', 'Review this evidence');
+  END LOOP;
+END $$;
+
+DO $$
+DECLARE
   list jsonb; rid uuid; d jsonb; d2 jsonb; n int; op uuid := 'f7000000-0000-4000-8000-0000000000a1';
 BEGIN
   SELECT count(*) INTO n FROM public.rental_messages;
   IF n <> 0 THEN RAISE EXCEPTION 'admin can read rental_messages directly (%)', n; END IF;
-  list := public.admin_list_abuse_reports('open');
-  IF jsonb_array_length(list) <> 2 THEN RAISE EXCEPTION 'expected 2 open reports %', list; END IF;
+  list := public.admin_list_abuse_reports('escalated');
+  IF (SELECT count(*) FROM jsonb_array_elements(list) e
+      WHERE e->>'operationId' IN ('f7000000-0000-4000-8000-000000000001', 'f7000000-0000-4000-8000-000000000002')) <> 2 THEN
+    RAISE EXCEPTION 'expected 2 escalated fixture reports %', list;
+  END IF;
   IF list::text LIKE '%evidenceSnapshot%' OR list::text LIKE '%Message 4%' THEN RAISE EXCEPTION 'list leaks evidence'; END IF;
-  SELECT (e->>'id')::uuid INTO rid FROM jsonb_array_elements(list) e WHERE e->>'targetType' = 'message';
+  SELECT (e->>'id')::uuid INTO rid FROM jsonb_array_elements(list) e
+  WHERE e->>'operationId' = 'f7000000-0000-4000-8000-000000000001';
   SELECT count(*) INTO n FROM public.admin_audit_logs WHERE action_type = 'report_evidence_viewed';
   IF n <> 0 THEN RAISE EXCEPTION 'list wrote audit rows'; END IF;
 
@@ -170,7 +186,8 @@ DO $$
 DECLARE
   rid uuid; lid uuid; r jsonb; r2 jsonb; n int; op uuid := 'f7000000-0000-4000-8000-0000000000b1'; a public.admin_audit_logs%ROWTYPE;
 BEGIN
-  SELECT (e->>'id')::uuid INTO rid FROM jsonb_array_elements(public.admin_list_abuse_reports('open')) e WHERE e->>'targetType' = 'message';
+  SELECT (e->>'id')::uuid INTO rid FROM jsonb_array_elements(public.admin_list_abuse_reports('escalated')) e
+  WHERE e->>'operationId' = 'f7000000-0000-4000-8000-000000000001';
   BEGIN
     PERFORM public.admin_resolve_abuse_report(rid, gen_random_uuid(), 'resolved', 'no', false, false);
     RAISE EXCEPTION 'short note accepted';
@@ -187,7 +204,7 @@ BEGIN
   SELECT count(*) INTO n FROM public.admin_audit_logs WHERE operation_id = op;
   IF n <> 1 THEN RAISE EXCEPTION 'replay duplicated audit row'; END IF;
   SELECT * INTO a FROM public.admin_audit_logs WHERE operation_id = op;
-  IF a.action_type <> 'report_resolved' OR a.target_type <> 'report' OR a.reason <> 'Confirmed harassment' OR a.previous_state->>'status' <> 'open' THEN
+  IF a.action_type <> 'report_resolved' OR a.target_type <> 'report' OR a.reason <> 'Confirmed harassment' OR a.previous_state->>'status' <> 'escalated' THEN
     RAISE EXCEPTION 'bad resolve audit row %', to_jsonb(a);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.admin_list_abuse_reports('resolved')) e WHERE e->>'id' = rid::text AND (e->>'targetUserSuspended')::boolean) THEN RAISE EXCEPTION 'landlord not suspended'; END IF;
@@ -207,7 +224,8 @@ BEGIN
   EXCEPTION WHEN serialization_failure THEN NULL; END;
 
   -- Dismiss never applies enforcement flags.
-  SELECT (e->>'id')::uuid INTO lid FROM jsonb_array_elements(public.admin_list_abuse_reports('open')) e WHERE e->>'targetType' = 'listing';
+  SELECT (e->>'id')::uuid INTO lid FROM jsonb_array_elements(public.admin_list_abuse_reports('escalated')) e
+  WHERE e->>'operationId' = 'f7000000-0000-4000-8000-000000000002';
   r := public.admin_resolve_abuse_report(lid, gen_random_uuid(), 'dismissed', 'Listing looks accurate', true, true);
   IF (r->>'userSuspended')::boolean OR (r->>'listingUnpublished')::boolean OR r->>'status' <> 'dismissed' THEN RAISE EXCEPTION 'dismiss applied enforcement %', r; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.admin_audit_logs WHERE target_id = lid AND action_type = 'report_dismissed') THEN RAISE EXCEPTION 'dismiss not audited'; END IF;

@@ -1,7 +1,12 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ui/AppToaster", () => ({ notify: vi.fn() }));
+// Render the modal contents inline because the browser portal is unavailable during static rendering.
+vi.mock("@/components/ui/Modal", () => ({
+  Modal: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div role="dialog">{children}</div> : null,
+}));
 
 import {
   SupportDeskQueue,
@@ -27,7 +32,7 @@ const ticket: SupportDeskTicket = {
 
 
 import { TicketDetails, ticketActions, ticketLock } from "./TicketDetails";
-import { loadAbuseReports, submitAbuseReportAction } from "./SupportDeskAbuseReports";
+import { SupportDeskAbuseReports, loadAbuseReports, submitAbuseReportAction } from "./SupportDeskAbuseReports";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -114,6 +119,24 @@ describe("SupportDeskQueue", () => {
     expect(tickets).toMatch(/aria-pressed="true"[^>]*>Dismissed/);
     expect(tickets).toMatch(/id="queue-record-t-1"[^>]*border-l-action/);
     expect(tickets).toContain("Inspect");
+  });
+
+  it("shows the Admin return note in the returned abuse report detail", () => {
+    const report = {
+      id: "report-1",
+      targetType: "listing",
+      category: "other",
+      details: "The listing needs review.",
+      status: "in_review",
+      adminReturnNote: "Please verify the <listing> details with the reporter.",
+      createdAt: "2026-11-14T01:00:00Z",
+    };
+    const html = renderToStaticMarkup(
+      <SupportDeskAbuseReports userId="supp-1" active highlightReportId={report.id}
+        data={{ items: [report], error: null, complete: true, reload: vi.fn() }} />,
+    );
+    expect(html).toMatch(/role="dialog".*<h3[^>]*>Returned by Admin<\/h3>/);
+    expect(html).toContain("Please verify the &lt;listing&gt; details with the reporter.");
   });
 
   it("sends one-click claim and review without a note and keeps reply and dismissal distinct", async () => {

@@ -125,7 +125,7 @@ BEGIN
     AND title = 'Escalated Support Ticket'
     AND entity_type = 'support_ticket'
     AND entity_id = 'e2200000-0000-4000-8000-000000000001'
-    AND link = '/admin/support?ticket=e2200000-0000-4000-8000-000000000001';
+    AND link = '/admin/reports?ticketId=e2200000-0000-4000-8000-000000000001';
   IF v_admin_count <> 1 THEN
     RAISE EXCEPTION 'TEST 3 FAILED: admin expected 1 escalated notification, got %', v_admin_count;
   END IF;
@@ -249,7 +249,7 @@ BEGIN
     AND entity_type = 'report'
     AND entity_id = 'e4400000-0000-4000-8000-000000000001'
     AND title = 'Escalated abuse report'
-    AND link = '/admin/reports';
+    AND link = '/admin/reports?reportId=e4400000-0000-4000-8000-000000000001';
   IF v_admin_count <> 1 THEN
     RAISE EXCEPTION 'TEST 5B FAILED: expected 1 admin escalation notification, got %', v_admin_count;
   END IF;
