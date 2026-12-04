@@ -119,12 +119,17 @@ export class BrowserDraftIntentRepository implements DraftIntentRepository {
 
   async deletePending(ownerId: string, intentId: string, expectedVersion: number): Promise<void> {
     const database = await this.open();
-    const transaction = database.transaction(["pending", "completed"], "readwrite");
+    const transaction = database.transaction(["pending", "completed", "canonical"], "readwrite");
     const store = transaction.objectStore("pending");
     const record = await requestResult(store.get(intentId)) as DraftSaveIntent | undefined;
     if (!record || record.ownerId !== ownerId || (record.storageVersion ?? 0) !== expectedVersion) {
       await transactionDone(transaction);
       throw new Error("This upload changed in another tab. Reload before retrying.");
+    }
+    const canonicalStore = transaction.objectStore("canonical");
+    const canonical = await requestResult(canonicalStore.get(ownerId)) as CanonicalDraft | undefined;
+    if (canonical && canonical.draftId === null && canonical.createOperationId === record.operationId) {
+      canonicalStore.delete(ownerId);
     }
     transaction.objectStore("completed").put({ id: intentId, ownerId });
     store.delete(intentId);
@@ -135,16 +140,17 @@ export class BrowserDraftIntentRepository implements DraftIntentRepository {
     const database = await this.open();
     const transaction = database.transaction(["pending", "canonical"], "readwrite");
     const store = transaction.objectStore("canonical");
-    const current = await requestResult(store.get(ownerId)) as CanonicalDraft | undefined;
+    const current = await requestResult(store.get(ownerId)) as (CanonicalDraft & { claimedAt?: number }) | undefined;
     if (current && current.draftId === null && current.createOperationId && current.createOperationId !== operationId) {
       const pending = await requestResult(transaction.objectStore("pending").index("ownerId").getAll(ownerId)) as DraftSaveIntent[];
       const stillInFlight = pending.some((item) => !item.draftId && item.operationId === current.createOperationId);
-      if (stillInFlight) {
+      const recentlyClaimed = typeof current.claimedAt === "number" && Date.now() - current.claimedAt < 60_000;
+      if (stillInFlight || recentlyClaimed) {
         await transactionDone(transaction);
         return false;
       }
     }
-    store.put({ ownerId, createOperationId: operationId, draftId: null, revision: null } satisfies CanonicalDraft);
+    store.put({ ownerId, createOperationId: operationId, draftId: null, revision: null, claimedAt: Date.now() });
     await transactionDone(transaction);
     return true;
   }

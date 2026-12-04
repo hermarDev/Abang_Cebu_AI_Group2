@@ -62,8 +62,10 @@ export function readListingFields(form: HTMLFormElement, {
     });
   }
 
+  const effectiveRentalType = rType || unitsPayload?.[0]?.rentalType || "";
+
   return {
-    title: value("title"), description: value("description"), propertyType: value("propertyType"), rentalType: rType, price: value("price"),
+    title: value("title"), description: value("description"), propertyType: value("propertyType"), rentalType: effectiveRentalType, price: value("price"),
     address, barangay: value("barangay"), city: value("city"), bathroomType: resolvedBathroomType, maxOccupants: value("maxOccupants"),
     amenities: Array.from(form.querySelectorAll<HTMLInputElement>('input[name="amenities"]:checked')).map((input) => input.value),
     permitApplicability: permitApplicabilityCalculated, ...legacyPermit,

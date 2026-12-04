@@ -200,10 +200,15 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
       }
       queueMicrotask(() => {
         setPropertyType(snapshot.propertyType);
+        setRentalType(snapshot.rentalType);
         setPriceValue(snapshot.price ?? "");
         setAddress(snapshot.address);
         setLocation(snapshot.location);
         setPermitNotRequiredConfirmed(snapshot.permitNotRequiredConfirmed);
+        if (snapshot.units && snapshot.units.length > 0) {
+          setUnitCount(String(snapshot.units.length));
+          setUnitsList(snapshot.units);
+        }
         setDirty(true);
       });
     } catch { sessionStorage.removeItem(autosaveKey); }
@@ -547,7 +552,9 @@ export function ListPropertyForm({ userId, restoreTarget }: { userId: string; re
       }
       return { ...saved, message: files.length ? "Draft and files saved." : "Draft saved.", recovered: false };
     } catch (error) {
-      const message = error instanceof Error && error.name !== "TypeError" && error.message
+      console.error("[list-property] draft save failed:", error);
+      const isNetworkTypeError = error instanceof TypeError && /fetch|network|load failed/i.test(error.message);
+      const message = error instanceof Error && !isNetworkTypeError && error.message
         ? error.message
         : "The save outcome could not be confirmed. Your entries were kept.";
       setNotice({ success: false, text: message });

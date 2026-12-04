@@ -31,16 +31,17 @@ async function main() {
       const claims = await Promise.all([a.claimCreate("owner-a", "op-a"), b.claimCreate("owner-a", "op-b")]);
       const winner = claims[0] ? "op-a" : "op-b";
       const retry = await a.claimCreate("owner-a", winner);
-      await a.completeDraft("owner-a", "draft-a", 1);
-      let rejected = false;
-      try { await b.completeDraft("owner-a", "draft-b", 1); } catch { rejected = true; }
-      return { owners, claims, retry, rejected, canonical: await a.getCanonicalDraft("owner-a") };
+      await a.completeDraft("owner-a", "draft-a", 2);
+      let staleRejected = false;
+      try { await b.completeDraft("owner-a", "draft-a", 1); } catch { staleRejected = true; }
+      await b.completeDraft("owner-a", "draft-b", 1);
+      return { owners, claims, retry, staleRejected, canonical: await a.getCanonicalDraft("owner-a") };
     });
     assert.deepEqual(result.owners, ["a"]);
     assert.equal(result.claims.filter(Boolean).length, 1);
     assert.equal(result.retry, true);
-    assert.equal(result.rejected, true);
-    assert.equal(result.canonical.draftId, "draft-a");
+    assert.equal(result.staleRejected, true);
+    assert.equal(result.canonical.draftId, "draft-b");
     const acrossPage = await second.evaluate(async () => (await new window.BrowserDraftIntentRepository().listPending("owner-b")).map(value => value.id));
     assert.deepEqual(acrossPage, ["b"]);
     await first.evaluate(async () => {
