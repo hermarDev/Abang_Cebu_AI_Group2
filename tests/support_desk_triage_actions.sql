@@ -247,6 +247,13 @@ BEGIN
      OR v_row.handled_by_support_id IS DISTINCT FROM v_support THEN
     RAISE EXCEPTION 'escalation fields incorrect';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.notifications
+    WHERE entity_id = v_ticket AND title = 'Escalated Support Ticket'
+      AND link IS DISTINCT FROM '/admin/reports?ticketId=' || v_ticket::text
+  ) THEN
+    RAISE EXCEPTION 'admin escalation notification has the wrong ticket link';
+  END IF;
   PERFORM pg_temp.assert_triage_recipients(v_ticket, ARRAY[v_requester] || ARRAY(
     SELECT id FROM public.profiles WHERE role = 'admin' AND NOT is_suspended
   ), 'escalation');
